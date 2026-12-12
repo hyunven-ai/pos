@@ -162,7 +162,7 @@ export function buildReceiptEscPos(
   builder.align('center');
   builder.bold(true);
   builder.size(2, 2);
-  builder.textLine(settings.shopName || 'Kenzo');
+  builder.textLine(settings.shopName || 'Kasir Pintar');
   builder.size(1, 1);
   builder.bold(false);
 
@@ -230,7 +230,7 @@ export function buildReceiptEscPos(
 
   // 4. Ringkasan Total & Pembayaran
   builder.twoColumns(`Produk: ${data.items.length}`, `Total Qty: ${totalQty}`);
-  
+
   builder.bold(true);
   builder.size(1, 2);
   builder.twoColumns('TOTAL:', `Rp ${data.total.toLocaleString('id-ID')}`);
@@ -277,7 +277,7 @@ export function buildTestPrintEscPos(settings: PrinterSettings): Uint8Array {
   builder.align('center');
   builder.bold(true);
   builder.size(2, 2);
-  builder.textLine(settings.shopName || 'Kenzo');
+  builder.textLine(settings.shopName || 'Kasir Pintar');
   builder.size(1, 1);
   builder.textLine('=== TES PRINTER POS-58 ===');
   builder.bold(false);

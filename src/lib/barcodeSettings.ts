@@ -14,7 +14,7 @@ export interface BarcodeLabelPreset {
 }
 
 export const BARCODE_LABEL_PRESETS: BarcodeLabelPreset[] = [
-  { id: '40x30', name: '40 mm × 30 mm', widthMm: 40, heightMm: 30, columns: 1, sideMarginMm: 0, description: 'Standar Toko Baju & Kelontong (Rekomendasi Kenzo)' },
+  { id: '40x30', name: '40 mm × 30 mm', widthMm: 40, heightMm: 30, columns: 1, sideMarginMm: 0, description: 'Standar Toko Baju & Kelontong (Rekomendasi Kasir Pintar)' },
   { id: '50x30', name: '50 mm × 30 mm', widthMm: 50, heightMm: 30, columns: 1, sideMarginMm: 0, description: 'Sedang / Format Luas' },
   { id: '30x20', name: '30 mm × 20 mm', widthMm: 30, heightMm: 20, columns: 1, sideMarginMm: 0, description: 'Kecil / Kompak' },
   { id: '33x15_2line', name: '33 mm × 15 mm (2 Line)', widthMm: 33, heightMm: 15, columns: 2, columnGapMm: 2, sideMarginMm: 0, offsetYMm: 0, offsetXMm: 0, description: 'ALGOO / 2 Kolom Berdampingan (Total Lebar ~70-72mm)' },
@@ -56,7 +56,7 @@ export const DEFAULT_BARCODE_LABEL_SETTINGS: BarcodeLabelSettings = {
   presetId: '40x30',
   widthMm: 40,
   heightMm: 30,
-  shopName: 'Kenzo Store',
+  shopName: 'Kasir Pintar',
   showShopName: true,
   showPrice: true,
   showItemName: true,

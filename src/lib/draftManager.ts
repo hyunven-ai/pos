@@ -3,7 +3,7 @@
  * State 8: Session expired -> Save their work before you sign them out
  */
 
-const DRAFT_PREFIX = 'kenzo_unsaved_draft_';
+const DRAFT_PREFIX = 'kasir_unsaved_draft_';
 
 export interface SavedDraft<T = any> {
   key: string;

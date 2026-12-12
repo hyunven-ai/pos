@@ -130,11 +130,15 @@ export async function callNeonApi(action: string, payload?: any, method: 'GET' |
     const res = await fetch(url, {
       method,
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: method === 'POST' ? JSON.stringify({ action, payload }) : undefined,
       signal: controller.signal,
     });
     clearTimeout(timeout);
     if (!res.ok) {
+      if (res.status === 401 && typeof window !== 'undefined') {
+        localStorage.removeItem('series_ponsel_auth');
+      }
       if (res.status >= 500) reportNetworkFailure();
       return null;
     }
@@ -2384,80 +2388,33 @@ export async function getItemEntryLogs(): Promise<LogAktivitas[]> {
 // ============================================
 
 export async function getUsers(): Promise<any[]> {
-  try {
-    const neonData = await callNeonApi('getUsers');
-    if (neonData && Array.isArray(neonData)) {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('series_ponsel_users', JSON.stringify(neonData));
-      }
-      return neonData;
-    }
-  } catch (e) {
-    console.error('Error fetching users from Neon:', e);
-  }
-
-  if (typeof window !== 'undefined') {
-    const stored = localStorage.getItem('series_ponsel_users');
-    if (stored) {
-      try { return JSON.parse(stored); } catch {}
-    }
+  const neonData = await callNeonApi('getUsers');
+  if (neonData && Array.isArray(neonData)) {
+    return neonData;
   }
   return [];
 }
 
 export async function createUser(payload: any) {
-  try {
-    const user = getCurrentUser();
-    const neonRes = await callNeonApi('createUser', { ...payload, create_by: user?.username ?? 'admin' }, 'POST');
-    if (neonRes) {
-      return neonRes;
-    }
-  } catch (e) {
-    console.error('Error creating user in Neon:', e);
+  const neonRes = await callNeonApi('createUser', payload, 'POST');
+  if (!neonRes) {
+    throw new Error('Gagal membuat pengguna. Pastikan Anda login sebagai Super Admin dan terhubung ke server.');
   }
-
-  const stored = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('series_ponsel_users') || '[]') : [];
-  const newUser = { id: Date.now(), ...payload, is_active: true };
-  stored.push(newUser);
-  if (typeof window !== 'undefined') {
-    localStorage.setItem('series_ponsel_users', JSON.stringify(stored));
-  }
-  return newUser;
+  return neonRes;
 }
 
 export async function updateUser(id: number, payload: any) {
-  try {
-    const user = getCurrentUser();
-    const neonRes = await callNeonApi('updateUser', { id, ...payload, update_by: user?.username ?? 'admin' }, 'POST');
-    if (neonRes) {
-      return neonRes;
-    }
-  } catch (e) {
-    console.error('Error updating user in Neon:', e);
+  const neonRes = await callNeonApi('updateUser', { id, ...payload }, 'POST');
+  if (!neonRes) {
+    throw new Error('Gagal memperbarui pengguna. Pastikan Anda login sebagai Super Admin dan terhubung ke server.');
   }
-
-  const stored = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('series_ponsel_users') || '[]') : [];
-  const idx = stored.findIndex((u: any) => u.id === id);
-  if (idx >= 0) {
-    stored[idx] = { ...stored[idx], ...payload };
-    if (typeof window !== 'undefined') {
-      localStorage.setItem('series_ponsel_users', JSON.stringify(stored));
-    }
-  }
-  return payload;
+  return neonRes;
 }
 
 export async function deleteUser(id: number) {
-  try {
-    await callNeonApi('deleteUser', { id }, 'POST');
-  } catch (e) {
-    console.error('Error deleting user in Neon:', e);
-  }
-
-  const stored = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('series_ponsel_users') || '[]') : [];
-  const updated = stored.filter((u: any) => u.id !== id);
-  if (typeof window !== 'undefined') {
-    localStorage.setItem('series_ponsel_users', JSON.stringify(updated));
+  const neonRes = await callNeonApi('deleteUser', { id }, 'POST');
+  if (!neonRes) {
+    throw new Error('Gagal menghapus pengguna. Pastikan Anda login sebagai Super Admin dan terhubung ke server.');
   }
 }
 

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { login, getCurrentUser } from '@/lib/auth';
+import { loginWithDetail, verifyServerSession } from '@/lib/auth';
 import { getDraft } from '@/lib/draftManager';
 
 export default function LoginPage() {
@@ -22,18 +22,20 @@ export default function LoginPage() {
   }, []);
 
   useEffect(() => {
-    try {
-      const user = getCurrentUser();
-      if (user) {
+    let active = true;
+    verifyServerSession()
+      .then(user => {
+        if (!active || !user) return;
         if (user.role === 'kasir') {
           router.replace('/transaksi/penjualan');
         } else {
           router.replace('/dashboard');
         }
-      }
-    } catch (e) {
-      console.warn('Error reading current user session:', e);
-    }
+      })
+      .catch(() => { });
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -41,11 +43,9 @@ export default function LoginPage() {
     setError('');
     setLoading(true);
 
-    await new Promise(r => setTimeout(r, 400)); // simulate
-
-    const user = await login(username, password);
+    const { user, error: loginError } = await loginWithDetail(username, password);
     if (!user) {
-      setError('Username atau password salah. Coba lagi.');
+      setError(loginError || 'Username atau password salah. Coba lagi.');
       setLoading(false);
       return;
     }
@@ -63,9 +63,9 @@ export default function LoginPage() {
       <div className="login-card">
         <div className="login-logo">
           <div className="login-logo-icon" style={{ background: 'none', boxShadow: 'none' }}>
-            <img src="/logo-kenzo.webp" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            <img src="/logo-kasir.webp" alt="Logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
           </div>
-          <div className="login-logo-name">Kenzo</div>
+          <div className="login-logo-name">Kasir Pintar</div>
           <div className="login-logo-sub">Sistem POS & Inventaris</div>
         </div>
 

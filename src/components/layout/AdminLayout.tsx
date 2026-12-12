@@ -7,7 +7,7 @@ import Sidebar from '@/components/layout/Sidebar';
 import Header from '@/components/layout/Header';
 import NetworkStatusBanner from '@/components/ui/NetworkStatusBanner';
 import PermissionDenied from '@/components/ui/PermissionDenied';
-import { getCurrentUser, logout, canAccess } from '@/lib/auth';
+import { getCurrentUser, logout, verifyServerSession } from '@/lib/auth';
 import { AuthUser } from '@/lib/types';
 import { Home, ShoppingCart, Package, Menu as MenuIcon } from 'lucide-react';
 
@@ -20,13 +20,30 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    const u = getCurrentUser();
-    if (!u) {
+    let active = true;
+    const cached = getCurrentUser();
+    if (!cached) {
       router.replace('/login');
-    } else {
-      setUser(u);
+      setIsLoading(false);
+      return;
     }
+    setUser(cached);
     setIsLoading(false);
+
+    // Verifikasi sesi server agar perubahan localStorage tidak bisa memalsukan role/identitas
+    verifyServerSession().then(verified => {
+      if (!active) return;
+      if (!verified) {
+        setUser(null);
+        router.replace('/login');
+      } else {
+        setUser(verified);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
   }, [router]);
 
   // Automatically close mobile sidebar on navigation
@@ -56,8 +73,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     });
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     router.push('/login');
   };
 

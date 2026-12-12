@@ -1,12 +1,12 @@
 /**
- * IndexedDB Offline Storage Wrapper (kenzo_pos_offline_v1)
+ * IndexedDB Offline Storage Wrapper (kasir_pos_offline_v1)
  * Menyimpan ribuan data barang, cache master, dan antrean outbox secara asynchronous
  * tanpa batas ~5MB localStorage dan tanpa memblokir UI thread.
  */
 
 import type { MsBarang } from './types';
 
-const DB_NAME = 'kenzo_pos_offline_v1';
+const DB_NAME = 'kasir_pos_offline_v1';
 const DB_VERSION = 1;
 
 export const STORE_BARANGS = 'barangs';

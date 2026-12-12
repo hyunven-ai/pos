@@ -26,13 +26,8 @@ export default function PenggunaPage() {
     try {
       const data = await getUsers();
       setUsers(data);
-    } catch (e) {
-      const stored = localStorage.getItem('series_ponsel_users');
-      if (stored) {
-        try {
-          setUsers(JSON.parse(stored));
-        } catch { /* no-op */ }
-      }
+    } catch {
+      setUsers([]);
     } finally {
       setLoading(false);
     }

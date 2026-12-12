@@ -93,6 +93,8 @@ export default function PenjualanPage() {
   const [catalog, setCatalog] = useState<any[]>([]);
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(-1);
   const debounceTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const searchSeqRef = useRef(0);
+  const [lastSyncStatus, setLastSyncStatus] = useState<'syncing' | 'synced' | 'queued'>('syncing');
 
   const loadCatalog = useCallback(async () => {
     try {
@@ -148,6 +150,11 @@ export default function PenjualanPage() {
     setBarcode(val);
     setSearchError('');
     setSelectedSuggestionIndex(-1);
+    const seq = ++searchSeqRef.current;
+    if (debounceTimeoutRef.current) {
+      clearTimeout(debounceTimeoutRef.current);
+      debounceTimeoutRef.current = null;
+    }
     const q = val.trim().toLowerCase();
 
     if (q.length > 0) {
@@ -176,11 +183,11 @@ export default function PenjualanPage() {
       setSearchResults(localMatches);
       setShowSuggestions(localMatches.length > 0);
 
-      // 2. Debounced background query ke Neon DB
-      if (debounceTimeoutRef.current) clearTimeout(debounceTimeoutRef.current);
+      // 2. Debounced background query ke Neon DB (dilindungi sequence token agar hasil lama tidak menimpa)
       debounceTimeoutRef.current = setTimeout(async () => {
         try {
           const remoteResults = await searchProductsByName(val.trim());
+          if (seq !== searchSeqRef.current) return;
           if (remoteResults && remoteResults.length > 0) {
             setSearchResults(prev => {
               const seen = new Set(prev.map(p => p.code || p.idbarang));
@@ -420,6 +427,7 @@ export default function PenjualanPage() {
       });
 
       // Tutup konfirmasi modal & tampilkan modal sukses seketika
+      setLastSyncStatus('syncing');
       setCheckoutModal(false);
       setSuccessModal(true);
 
@@ -457,7 +465,7 @@ export default function PenjualanPage() {
       setCatatan('');
 
       // 2. Simpan transaksi ke Neon DB / local queue
-      await createPenjualan(
+      const savedPenjualan = await createPenjualan(
         {
           nomor_invoice: invoiceNo,
           customer,
@@ -481,6 +489,7 @@ export default function PenjualanPage() {
         }))
       );
 
+      setLastSyncStatus(savedPenjualan && typeof savedPenjualan === 'object' && 'id' in savedPenjualan && Number(savedPenjualan.id) > 0 && navigator.onLine ? 'synced' : 'queued');
       loadCatalog();
     } catch (e: unknown) {
       alert(e instanceof Error ? e.message : 'Gagal checkout');
@@ -1540,6 +1549,26 @@ export default function PenjualanPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                   <span style={{ color: 'var(--text-secondary)' }}>No. Invoice:</span>
                   <span style={{ fontWeight: 700, color: 'var(--text-primary)', fontFamily: 'monospace' }}>{lastInvoice}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Status Sinkronisasi:</span>
+                  <span
+                    style={{
+                      fontWeight: 600,
+                      color:
+                        lastSyncStatus === 'synced'
+                          ? '#22c55e'
+                          : lastSyncStatus === 'queued'
+                          ? '#f59e0b'
+                          : 'var(--text-secondary)',
+                    }}
+                  >
+                    {lastSyncStatus === 'synced'
+                      ? '✓ Tersimpan di Server'
+                      : lastSyncStatus === 'queued'
+                      ? '⏳ Antrean Offline (Auto-sync)'
+                      : '⏳ Menyimpan...'}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Total Bayar:</span>

@@ -1076,7 +1076,7 @@ export default function PrinterSettingsPage() {
                       className="form-control"
                       value={settings.shopName}
                       onChange={e => handleChange('shopName', e.target.value)}
-                      placeholder="Kenzo / Nama Toko Anda"
+                      placeholder="Kasir Pintar / Nama Toko Anda"
                     />
                   </div>
 
@@ -1286,7 +1286,7 @@ export default function PrinterSettingsPage() {
 
                     <div style={{ textAlign: 'center', marginBottom: 4 }}>
                       <div style={{ fontWeight: 900, fontSize: settings.paperWidth === '80mm' ? '18px' : '16px', margin: '2px 0', letterSpacing: 0.5 }}>
-                        {settings.shopName || 'Kenzo'}
+                        {settings.shopName || 'Kasir Pintar'}
                       </div>
                       {settings.addressLine1 && <div style={{ fontSize: 9.5, color: '#111' }}>{settings.addressLine1}</div>}
                       {settings.addressLine2 && <div style={{ fontSize: 9.5, color: '#111' }}>{settings.addressLine2}</div>}

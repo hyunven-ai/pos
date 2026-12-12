@@ -1,5 +1,5 @@
-// Kenzo POS Service Worker - PWA Offline Caching & Background Sync
-const CACHE_NAME = 'kenzo-pos-cache-v2';
+// Kasir Pintar POS Service Worker - PWA Offline Caching & Background Sync
+const CACHE_NAME = 'Kasir-Pintar-pos-cache-v2';
 
 const STATIC_PRECACHE = [
   '/',
@@ -15,7 +15,7 @@ const STATIC_PRECACHE = [
   '/icon-512.png',
   '/icon-maskable-192.png',
   '/icon-maskable-512.png',
-  '/logo-kenzo.webp',
+  '/logo-kasir.webp',
   '/logo-struk.png',
   '/manifest.json'
 ];
@@ -92,7 +92,7 @@ self.addEventListener('fetch', (event) => {
             <head>
               <meta charset="UTF-8">
               <meta name="viewport" content="width=device-width, initial-scale=1.0">
-              <title>Kenzo POS - Mode Offline</title>
+              <title>Kasir Pintar POS - Mode Offline</title>
               <style>
                 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #0f172a; color: #f8fafc; text-align: center; padding: 20px; }
                 .card { background: #1e293b; padding: 32px; border-radius: 16px; max-width: 420px; border: 1px solid #334155; box-shadow: 0 10px 25px rgba(0,0,0,0.3); }
@@ -133,7 +133,7 @@ self.addEventListener('fetch', (event) => {
                 caches.open(CACHE_NAME).then((cache) => cache.put(request, networkResponse));
               }
             })
-            .catch(() => {});
+            .catch(() => { });
           return cachedResponse;
         }
 

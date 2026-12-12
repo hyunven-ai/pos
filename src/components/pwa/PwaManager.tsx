@@ -87,7 +87,7 @@ export default function PwaManager() {
       } else {
         alert(
           'Untuk menginstal di komputer:\n' +
-            'Klik tombol titik tiga (⋮) di pojok kanan atas browser Chrome/Edge, lalu pilih "Install Kenzo POS" atau "Simpan dan bagikan > Pasang halaman ini sebagai aplikasi".'
+          'Klik tombol titik tiga (⋮) di pojok kanan atas browser Chrome/Edge, lalu pilih "Install Kasir Pintar POS" atau "Simpan dan bagikan > Pasang halaman ini sebagai aplikasi".'
         );
       }
     };
@@ -107,7 +107,7 @@ export default function PwaManager() {
     if (!deferredPrompt) {
       alert(
         'Untuk menginstal:\n' +
-          'Klik icon Install di address bar browser Anda (atau menu titik tiga ⋮ > Install Kenzo POS).'
+        'Klik icon Install di address bar browser Anda (atau menu titik tiga ⋮ > Install Kasir Pintar).'
       );
       return;
     }
@@ -165,7 +165,7 @@ export default function PwaManager() {
         📲
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 700, fontSize: 13, color: '#ffffff' }}>Install Aplikasi Kasir Kenzo</div>
+        <div style={{ fontWeight: 700, fontSize: 13, color: '#ffffff' }}>Install Aplikasi Kasir Pintar</div>
         <div style={{ fontSize: 11, color: '#94a3b8', lineHeight: 1.4 }}>
           Buka langsung dari Desktop / HP tanpa buka browser, bekerja 100% offline!
         </div>

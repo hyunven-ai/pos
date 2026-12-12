@@ -1,24 +1,68 @@
 import { NextResponse } from 'next/server';
 import { sql } from '@/lib/neon';
+import {
+  getSessionFromCookies,
+  setSessionCookie,
+  clearSessionCookie,
+  hashPassword,
+  verifyPassword,
+  checkLoginRateLimit,
+  recordLoginFailure,
+  clearLoginFailures,
+  getClientIp,
+  isActionAuthorized,
+} from '@/lib/serverAuth';
+import type { Role } from '@/lib/types';
+
+const VALID_ROLES: Role[] = ['super_admin', 'admin_gudang', 'kasir'];
+
+function parsePagination(searchParams: URLSearchParams, defaultLimit: number, maxLimit: number) {
+  const rawLimit = Number(searchParams.get('limit'));
+  const rawOffset = Number(searchParams.get('offset'));
+  const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), maxLimit) : defaultLimit;
+  const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+  return { limit, offset };
+}
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const action = searchParams.get('action');
+  const action = searchParams.get('action') || '';
+
+  if (action === 'me') {
+    const session = await getSessionFromCookies();
+    if (!session) {
+      return NextResponse.json({ ok: false, error: 'Sesi tidak ditemukan atau sudah berakhir' }, { status: 401 });
+    }
+    return NextResponse.json({
+      ok: true,
+      data: {
+        id: session.id,
+        username: session.username,
+        nama_lengkap: session.nama_lengkap,
+        role: session.role,
+      },
+    });
+  }
+
+  const session = await getSessionFromCookies();
+  if (!session) {
+    return NextResponse.json({ ok: false, error: 'Autentikasi diperlukan' }, { status: 401 });
+  }
+  if (!isActionAuthorized(session.role, 'GET', action)) {
+    return NextResponse.json({ ok: false, error: 'Akses ditolak untuk peran Anda' }, { status: 403 });
+  }
 
   if (!sql) {
-    return NextResponse.json({ ok: false, error: 'DATABASE_URL belum dikonfigurasi' }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'Layanan database belum dikonfigurasi' }, { status: 500 });
   }
 
   try {
     if (action === 'ping') {
-      const result = await sql`SELECT version();`;
       const tables = await sql`SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name;`;
       return NextResponse.json({
         ok: true,
         message: 'Neon DB Terhubung!',
-        version: result[0]?.version,
         tablesCount: tables.length,
-        tables: tables.map(t => t.table_name),
       });
     }
 
@@ -29,11 +73,28 @@ export async function GET(request: Request) {
 
     if (action === 'getBarangs') {
       const kategori = searchParams.get('kategori');
+      const { limit, offset } = parsePagination(searchParams, 500, 2000);
+      const isKasir = session.role === 'kasir';
       let data;
       if (kategori && kategori !== 'semua') {
-        data = await sql`SELECT * FROM public.ms_barang WHERE kategori = ${kategori} ORDER BY create_time DESC;`;
+        data = await sql`
+          SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
+                 ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
+                 harga_jual, warna, ukuran, keterangan, create_time, create_by, update_time, update_by
+          FROM public.ms_barang
+          WHERE kategori = ${kategori}
+          ORDER BY create_time DESC
+          LIMIT ${limit} OFFSET ${offset};
+        `;
       } else {
-        data = await sql`SELECT * FROM public.ms_barang ORDER BY create_time DESC;`;
+        data = await sql`
+          SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
+                 ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
+                 harga_jual, warna, ukuran, keterangan, create_time, create_by, update_time, update_by
+          FROM public.ms_barang
+          ORDER BY create_time DESC
+          LIMIT ${limit} OFFSET ${offset};
+        `;
       }
       return NextResponse.json({ ok: true, data });
     }
@@ -55,10 +116,14 @@ export async function GET(request: Request) {
 
     // --- PENCARIAN BARANG POS / KASIR ---
     if (action === 'searchProducts') {
-      const q = searchParams.get('q') || '';
+      const q = (searchParams.get('q') || '').trim().slice(0, 100);
       const pattern = `%${q}%`;
+      const isKasir = session.role === 'kasir';
       const data = await sql`
-        SELECT * FROM public.ms_barang
+        SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
+               ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
+               harga_jual, warna, ukuran
+        FROM public.ms_barang
         WHERE (nama ILIKE ${pattern} OR merk ILIKE ${pattern} OR barcode ILIKE ${pattern} OR kategori ILIKE ${pattern})
           AND qty > 0
         ORDER BY nama ASC
@@ -68,10 +133,14 @@ export async function GET(request: Request) {
     }
 
     if (action === 'searchBarcode') {
-      const barcode = searchParams.get('barcode') || '';
+      const barcode = (searchParams.get('barcode') || '').trim().slice(0, 100);
       const pattern = `%${barcode}%`;
+      const isKasir = session.role === 'kasir';
       const data = await sql`
-        SELECT * FROM public.ms_barang
+        SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
+               ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
+               harga_jual, warna, ukuran
+        FROM public.ms_barang
         WHERE (barcode ILIKE ${barcode} OR id::text = ${barcode} OR nama ILIKE ${pattern})
           AND qty > 0
         ORDER BY (barcode = ${barcode}) DESC, nama ASC
@@ -84,6 +153,8 @@ export async function GET(request: Request) {
     if (action === 'getPenjualan') {
       const from = searchParams.get('from');
       const to = searchParams.get('to');
+      const { limit, offset } = parsePagination(searchParams, 200, 1000);
+      const isKasir = session.role === 'kasir';
 
       let rows;
       if (from && to) {
@@ -109,7 +180,7 @@ export async function GET(request: Request) {
                   'code', d.code,
                   'nama_barang', d.nama_barang,
                   'qty', d.qty,
-                  'harga_modal', d.harga_modal,
+                  'harga_modal', ${isKasir ? sql`0` : sql`d.harga_modal`},
                   'harga_jual', d.harga_jual,
                   'supplier', d.supplier,
                   'create_time', d.create_time,
@@ -122,7 +193,8 @@ export async function GET(request: Request) {
           LEFT JOIN public.trs_penjualan_dtl d ON d.idhdr = h.id
           WHERE h.tanggal_penjualan >= ${from}::timestamp AND h.tanggal_penjualan <= ${to + ' 23:59:59'}::timestamp
           GROUP BY h.id
-          ORDER BY h.tanggal_penjualan DESC;
+          ORDER BY h.tanggal_penjualan DESC
+          LIMIT ${limit} OFFSET ${offset};
         `;
       } else {
         rows = await sql`
@@ -147,7 +219,7 @@ export async function GET(request: Request) {
                   'code', d.code,
                   'nama_barang', d.nama_barang,
                   'qty', d.qty,
-                  'harga_modal', d.harga_modal,
+                  'harga_modal', ${isKasir ? sql`0` : sql`d.harga_modal`},
                   'harga_jual', d.harga_jual,
                   'supplier', d.supplier,
                   'create_time', d.create_time,
@@ -159,7 +231,8 @@ export async function GET(request: Request) {
           FROM public.trs_penjualan_hdr h
           LEFT JOIN public.trs_penjualan_dtl d ON d.idhdr = h.id
           GROUP BY h.id
-          ORDER BY h.tanggal_penjualan DESC;
+          ORDER BY h.tanggal_penjualan DESC
+          LIMIT ${limit} OFFSET ${offset};
         `;
       }
       return NextResponse.json({ ok: true, data: rows });
@@ -591,8 +664,9 @@ export async function GET(request: Request) {
         `;
         const data = await sql`SELECT * FROM public.garansi ORDER BY create_time DESC;`;
         return NextResponse.json({ ok: true, data });
-      } catch (err: any) {
-        return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
+      } catch (err: unknown) {
+        console.error('Neon API getGaransi Error:', err);
+        return NextResponse.json({ ok: false, error: 'Gagal memuat data garansi' }, { status: 500 });
       }
     }
 
@@ -600,20 +674,117 @@ export async function GET(request: Request) {
   } catch (err: unknown) {
     console.error('Neon API GET Error:', err);
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : 'Database error' },
+      { ok: false, error: 'Terjadi kesalahan pada server' },
       { status: 500 }
     );
   }
 }
 
 export async function POST(request: Request) {
+  let body: { action?: unknown; payload?: any };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ ok: false, error: 'Format JSON tidak valid' }, { status: 400 });
+  }
+
+  const action = typeof body?.action === 'string' ? body.action : '';
+  const payload = body?.payload && typeof body.payload === 'object' ? body.payload : {};
+
+  if (action === 'logout') {
+    await clearSessionCookie();
+    return NextResponse.json({ ok: true });
+  }
+
   if (!sql) {
-    return NextResponse.json({ ok: false, error: 'DATABASE_URL belum dikonfigurasi' }, { status: 500 });
+    return NextResponse.json({ ok: false, error: 'Layanan database belum dikonfigurasi' }, { status: 500 });
   }
 
   try {
-    const body = await request.json();
-    const { action, payload } = body;
+    // --- AUTHENTICATION LOGIN DENGAN NEON DB (PUBLIC) ---
+    if (action === 'login') {
+      const username = typeof payload?.username === 'string' ? payload.username.trim() : '';
+      const password = typeof payload?.password === 'string' ? payload.password.trim() : '';
+
+      if (!username || !password) {
+        return NextResponse.json({ ok: false, error: 'Username dan password wajib diisi' }, { status: 400 });
+      }
+
+      const clientIp = getClientIp(request);
+      const rateCheck = checkLoginRateLimit(clientIp, username);
+      if (!rateCheck.allowed) {
+        return NextResponse.json(
+          { ok: false, error: `Terlalu banyak percobaan login. Coba lagi dalam ${Math.ceil(rateCheck.retryAfterSec / 60)} menit.` },
+          { status: 429, headers: { 'Retry-After': String(rateCheck.retryAfterSec) } }
+        );
+      }
+
+      const rows = await sql`
+        SELECT id, username, nama_lengkap, password_hash, role, is_active
+        FROM public.ms_user
+        WHERE LOWER(username) = LOWER(${username})
+        LIMIT 1;
+      `;
+
+      if (rows.length === 0) {
+        recordLoginFailure(clientIp, username);
+        return NextResponse.json({ ok: false, error: 'Username atau password salah' }, { status: 401 });
+      }
+
+      const user = rows[0];
+
+      if (!user.is_active) {
+        return NextResponse.json({ ok: false, error: 'Akun dinonaktifkan. Hubungi Administrator.' }, { status: 403 });
+      }
+
+      const check = verifyPassword(password, user.password_hash);
+      if (!check.valid) {
+        recordLoginFailure(clientIp, username);
+        return NextResponse.json({ ok: false, error: 'Username atau password salah' }, { status: 401 });
+      }
+
+      clearLoginFailures(clientIp, username);
+
+      // Auto-upgrade legacy plaintext password_hash to scrypt hash
+      if (check.needsRehash) {
+        try {
+          const upgradedHash = hashPassword(password);
+          await sql`UPDATE public.ms_user SET password_hash = ${upgradedHash} WHERE id = ${user.id};`;
+        } catch {}
+      }
+
+      try {
+        await sql`UPDATE public.ms_user SET last_login = now() WHERE id = ${user.id};`;
+      } catch {}
+
+      try {
+        await sql`
+          INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
+          VALUES (${user.username}, 'LOGIN', 'ms_user', ${'User @' + user.username + ' berhasil login (' + user.role + ')'}, now());
+        `;
+      } catch {}
+
+      const authUser = {
+        id: Number(user.id),
+        username: String(user.username),
+        nama_lengkap: String(user.nama_lengkap),
+        role: user.role as Role,
+      };
+      await setSessionCookie(authUser);
+
+      return NextResponse.json({ ok: true, data: authUser });
+    }
+
+    // --- AUTHENTICATION & AUTHORIZATION CHECK FOR ALL OTHER POST ACTIONS ---
+    const session = await getSessionFromCookies();
+    if (!session) {
+      return NextResponse.json({ ok: false, error: 'Autentikasi diperlukan' }, { status: 401 });
+    }
+    if (!isActionAuthorized(session.role, 'POST', action)) {
+      return NextResponse.json({ ok: false, error: 'Akses ditolak untuk peran Anda' }, { status: 403 });
+    }
+
+    const actor = session.username;
 
     // --- KATEGORI ---
     if (action === 'createKategori') {
@@ -652,13 +823,13 @@ export async function POST(request: Request) {
       }
       const res = await sql`
         INSERT INTO public.ms_barang (barcode, nama, kategori, merk, supplier, satuan, qty, harga_modal, harga_jual, warna, ukuran, keterangan, create_by)
-        VALUES (${payload.barcode}, ${payload.nama}, ${payload.kategori}, ${payload.merk || null}, ${payload.supplier || null}, ${payload.satuan || 'Pcs'}, ${payload.qty || 0}, ${payload.harga_modal || 0}, ${payload.harga_jual || 0}, ${payload.warna || null}, ${payload.ukuran || null}, ${payload.keterangan || null}, ${payload.create_by || null})
+        VALUES (${payload.barcode}, ${payload.nama}, ${payload.kategori}, ${payload.merk || null}, ${payload.supplier || null}, ${payload.satuan || 'Pcs'}, ${payload.qty || 0}, ${payload.harga_modal || 0}, ${payload.harga_jual || 0}, ${payload.warna || null}, ${payload.ukuran || null}, ${payload.keterangan || null}, ${actor})
         RETURNING *;
       `;
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES (${payload.create_by || 'admin'}, 'INSERT', 'ms_barang', ${'Barang masuk: ' + payload.nama + ' (' + payload.barcode + ', Stok: ' + (payload.qty || 0) + ')'}, now());
+          VALUES (${actor}, 'INSERT', 'ms_barang', ${'Barang masuk: ' + payload.nama + ' (' + payload.barcode + ', Stok: ' + (payload.qty || 0) + ')'}, now());
         `;
       } catch {}
       return NextResponse.json({ ok: true, data: res[0] });
@@ -667,7 +838,6 @@ export async function POST(request: Request) {
     if (action === 'createBarangsBulk') {
       const items = Array.isArray(payload.items) ? payload.items : [];
       const duplicateMode: 'skip' | 'restock' = payload.duplicateMode === 'restock' ? 'restock' : 'skip';
-      const actor = payload.create_by || 'admin';
 
       if (items.length === 0) {
         return NextResponse.json({ ok: true, data: { inserted: [], updated: [], skipped: [] } });
@@ -742,14 +912,14 @@ export async function POST(request: Request) {
     if (action === 'updateBarang') {
       const res = await sql`
         UPDATE public.ms_barang
-        SET barcode = ${payload.barcode}, nama = ${payload.nama}, kategori = ${payload.kategori}, merk = ${payload.merk || null}, supplier = ${payload.supplier || null}, satuan = ${payload.satuan || 'Pcs'}, qty = ${payload.qty || 0}, harga_modal = ${payload.harga_modal || 0}, harga_jual = ${payload.harga_jual || 0}, warna = ${payload.warna || null}, ukuran = ${payload.ukuran || null}, keterangan = ${payload.keterangan || null}, update_time = now(), update_by = ${payload.update_by || null}
+        SET barcode = ${payload.barcode}, nama = ${payload.nama}, kategori = ${payload.kategori}, merk = ${payload.merk || null}, supplier = ${payload.supplier || null}, satuan = ${payload.satuan || 'Pcs'}, qty = ${payload.qty || 0}, harga_modal = ${payload.harga_modal || 0}, harga_jual = ${payload.harga_jual || 0}, warna = ${payload.warna || null}, ukuran = ${payload.ukuran || null}, keterangan = ${payload.keterangan || null}, update_time = now(), update_by = ${actor}
         WHERE id = ${payload.id}
         RETURNING *;
       `;
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES (${payload.update_by || 'admin'}, 'UPDATE', 'ms_barang', ${'Ubah data barang: ' + payload.nama + ' (Stok: ' + (payload.qty || 0) + ')'}, now());
+          VALUES (${actor}, 'UPDATE', 'ms_barang', ${'Ubah data barang: ' + payload.nama + ' (Stok: ' + (payload.qty || 0) + ')'}, now());
         `;
       } catch {}
       return NextResponse.json({ ok: true, data: res[0] });
@@ -760,7 +930,7 @@ export async function POST(request: Request) {
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES ('admin', 'DELETE', 'ms_barang', ${'Hapus data barang ID: ' + payload.id}, now());
+          VALUES (${actor}, 'DELETE', 'ms_barang', ${'Hapus data barang ID: ' + payload.id}, now());
         `;
       } catch {}
       return NextResponse.json({ ok: true });
@@ -769,9 +939,12 @@ export async function POST(request: Request) {
     // --- SYNC PENJUALAN OFFLINE KE NEON ---
     if (action === 'syncPenjualan') {
       const { header, items } = payload;
+      if (!header || !header.nomor_invoice || !Array.isArray(items)) {
+        return NextResponse.json({ ok: false, error: 'Data transaksi tidak valid' }, { status: 400 });
+      }
       const hdrRes = await sql`
         INSERT INTO public.trs_penjualan_hdr (nomor_invoice, customer, status, metode_pembayaran, total_harga, catatan, tanggal_penjualan, create_by)
-        VALUES (${header.nomor_invoice}, ${header.customer || 'Umum'}, 1, ${header.metode_pembayaran || 'Tunai'}, ${header.total_harga || 0}, ${header.catatan || null}, ${header.tanggal_penjualan || new Date().toISOString()}, ${header.create_by || null})
+        VALUES (${header.nomor_invoice}, ${header.customer || 'Umum'}, 1, ${header.metode_pembayaran || 'Tunai'}, ${Number(header.total_harga) || 0}, ${header.catatan || null}, ${header.tanggal_penjualan || new Date().toISOString()}, ${actor})
         ON CONFLICT (nomor_invoice) DO NOTHING
         RETURNING id;
       `;
@@ -779,7 +952,7 @@ export async function POST(request: Request) {
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES (${header.create_by || 'kasir'}, 'INSERT', 'trs_penjualan_hdr', ${'Penjualan invoice: ' + header.nomor_invoice + ' (Total: Rp ' + Number(header.total_harga || 0).toLocaleString('id-ID') + ')'}, now());
+          VALUES (${actor}, 'INSERT', 'trs_penjualan_hdr', ${'Penjualan invoice: ' + header.nomor_invoice + ' (Total: Rp ' + Number(header.total_harga || 0).toLocaleString('id-ID') + ')'}, now());
         `;
       } catch {}
 
@@ -789,11 +962,20 @@ export async function POST(request: Request) {
         idhdr = existingHdr[0]?.id;
       }
 
-      if (idhdr && items && items.length > 0) {
+      if (idhdr && items.length > 0) {
         for (const it of items) {
+          let modalPrice = Number(it.harga_modal) || 0;
+          if (Number(it.idbarang) > 0) {
+            try {
+              const prod = await sql`SELECT harga_modal FROM public.ms_barang WHERE id = ${Number(it.idbarang)} LIMIT 1;`;
+              if (prod[0]) {
+                modalPrice = Number(prod[0].harga_modal) || 0;
+              }
+            } catch {}
+          }
           const dtlRes = await sql`
             INSERT INTO public.trs_penjualan_dtl (idhdr, idbarang, kategori, code, nama_barang, qty, harga_modal, harga_jual, supplier)
-            VALUES (${idhdr}, ${it.idbarang || 0}, ${it.kategori || 'Umum'}, ${it.code || '-'}, ${it.nama_barang}, ${it.qty || 1}, ${it.harga_modal || 0}, ${it.harga_jual || 0}, ${it.supplier || null})
+            VALUES (${idhdr}, ${it.idbarang || 0}, ${it.kategori || 'Umum'}, ${it.code || '-'}, ${it.nama_barang}, ${it.qty || 1}, ${modalPrice}, ${Number(it.harga_jual) || 0}, ${it.supplier || null})
             ON CONFLICT (idhdr, code, nama_barang) DO NOTHING
             RETURNING id;
           `;
@@ -1059,65 +1241,99 @@ export async function POST(request: Request) {
 
     // --- USER MANAGEMENT (POST) ---
     if (action === 'createUser') {
+      const username = typeof payload.username === 'string' ? payload.username.trim() : '';
+      const namaLengkap = typeof payload.nama_lengkap === 'string' ? payload.nama_lengkap.trim() : '';
+      const role = VALID_ROLES.includes(payload.role) ? payload.role : 'kasir';
+      const rawPassword = typeof payload.password === 'string' ? payload.password.trim() : '';
+
+      if (!username || !namaLengkap || rawPassword.length < 6) {
+        return NextResponse.json(
+          { ok: false, error: 'Username, nama lengkap, dan password (minimal 6 karakter) wajib diisi' },
+          { status: 400 }
+        );
+      }
+
+      const passwordHash = hashPassword(rawPassword);
       const res = await sql`
         INSERT INTO public.ms_user (username, nama_lengkap, password_hash, role, is_active, create_by, create_time)
-        VALUES (${payload.username}, ${payload.nama_lengkap}, ${payload.password || '123456'}, ${payload.role || 'kasir'}, ${payload.is_active ?? true}, ${payload.create_by || 'admin'}, now())
+        VALUES (${username}, ${namaLengkap}, ${passwordHash}, ${role}, ${payload.is_active ?? true}, ${actor}, now())
         RETURNING id, username, nama_lengkap, role, is_active, create_time;
       `;
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES (${payload.create_by || 'admin'}, 'INSERT', 'ms_user', ${'Tambah user: @' + payload.username + ' (' + payload.role + ')'}, now());
+          VALUES (${actor}, 'INSERT', 'ms_user', ${'Tambah user: @' + username + ' (' + role + ')'}, now());
         `;
       } catch {}
       return NextResponse.json({ ok: true, data: res[0] });
     }
 
     if (action === 'updateUser') {
+      const userId = Number(payload.id);
+      if (!Number.isFinite(userId) || userId <= 0) {
+        return NextResponse.json({ ok: false, error: 'ID user tidak valid' }, { status: 400 });
+      }
+      const nextRole = payload.role ? (VALID_ROLES.includes(payload.role) ? payload.role : null) : null;
+      if (payload.role && !nextRole) {
+        return NextResponse.json({ ok: false, error: 'Role tidak valid' }, { status: 400 });
+      }
+
       let res;
-      if (payload.password) {
+      const rawPassword = typeof payload.password === 'string' ? payload.password.trim() : '';
+      if (rawPassword) {
+        if (rawPassword.length < 6) {
+          return NextResponse.json({ ok: false, error: 'Password minimal 6 karakter' }, { status: 400 });
+        }
+        const passwordHash = hashPassword(rawPassword);
         res = await sql`
           UPDATE public.ms_user
-          SET username = COALESCE(${payload.username}, username),
-              nama_lengkap = COALESCE(${payload.nama_lengkap}, nama_lengkap),
-              role = COALESCE(${payload.role}, role),
-              is_active = COALESCE(${payload.is_active}, is_active),
-              password_hash = ${payload.password},
+          SET username = COALESCE(${payload.username || null}, username),
+              nama_lengkap = COALESCE(${payload.nama_lengkap || null}, nama_lengkap),
+              role = COALESCE(${nextRole}, role),
+              is_active = COALESCE(${payload.is_active ?? null}, is_active),
+              password_hash = ${passwordHash},
               update_time = now(),
-              update_by = ${payload.update_by || 'admin'}
-          WHERE id = ${payload.id}
+              update_by = ${actor}
+          WHERE id = ${userId}
           RETURNING id, username, nama_lengkap, role, is_active;
         `;
       } else {
         res = await sql`
           UPDATE public.ms_user
-          SET username = COALESCE(${payload.username}, username),
-              nama_lengkap = COALESCE(${payload.nama_lengkap}, nama_lengkap),
-              role = COALESCE(${payload.role}, role),
-              is_active = COALESCE(${payload.is_active}, is_active),
+          SET username = COALESCE(${payload.username || null}, username),
+              nama_lengkap = COALESCE(${payload.nama_lengkap || null}, nama_lengkap),
+              role = COALESCE(${nextRole}, role),
+              is_active = COALESCE(${payload.is_active ?? null}, is_active),
               update_time = now(),
-              update_by = ${payload.update_by || 'admin'}
-          WHERE id = ${payload.id}
+              update_by = ${actor}
+          WHERE id = ${userId}
           RETURNING id, username, nama_lengkap, role, is_active;
         `;
       }
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES (${payload.update_by || 'admin'}, 'UPDATE', 'ms_user', ${'Ubah data user ID ' + payload.id + (payload.username ? ' (@' + payload.username + ')' : '')}, now());
+          VALUES (${actor}, 'UPDATE', 'ms_user', ${'Ubah data user ID ' + userId + (payload.username ? ' (@' + payload.username + ')' : '')}, now());
         `;
       } catch {}
       return NextResponse.json({ ok: true, data: res[0] });
     }
 
     if (action === 'deleteUser') {
-      const user = await sql`SELECT username FROM public.ms_user WHERE id = ${payload.id} LIMIT 1;`;
-      const uname = user[0]?.username || payload.id;
-      await sql`DELETE FROM public.ms_user WHERE id = ${payload.id};`;
+      const userId = Number(payload.id);
+      if (!Number.isFinite(userId) || userId <= 0) {
+        return NextResponse.json({ ok: false, error: 'ID user tidak valid' }, { status: 400 });
+      }
+      if (userId === session.id) {
+        return NextResponse.json({ ok: false, error: 'Tidak dapat menghapus akun yang sedang login' }, { status: 400 });
+      }
+      const user = await sql`SELECT username FROM public.ms_user WHERE id = ${userId} LIMIT 1;`;
+      const uname = user[0]?.username || userId;
+      await sql`DELETE FROM public.ms_user WHERE id = ${userId};`;
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES ('admin', 'DELETE', 'ms_user', ${'Hapus user: @' + uname}, now());
+          VALUES (${actor}, 'DELETE', 'ms_user', ${'Hapus user: @' + uname}, now());
         `;
       } catch {}
       return NextResponse.json({ ok: true });
@@ -1127,64 +1343,9 @@ export async function POST(request: Request) {
     if (action === 'writeLog') {
       await sql`
         INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-        VALUES (${payload.username || 'system'}, ${payload.aksi || 'INFO'}, ${payload.tabel || 'system'}, ${payload.detail || '-'}, now());
+        VALUES (${actor}, ${payload.aksi || 'INFO'}, ${payload.tabel || 'system'}, ${payload.detail || '-'}, now());
       `;
       return NextResponse.json({ ok: true });
-    }
-
-    // --- AUTHENTICATION LOGIN DENGAN NEON DB ---
-    if (action === 'login') {
-      const username = (payload?.username || '').trim();
-      const password = (payload?.password || '').trim();
-
-      if (!username || !password) {
-        return NextResponse.json({ ok: false, error: 'Username dan password wajib diisi' }, { status: 400 });
-      }
-
-      const rows = await sql`
-        SELECT id, username, nama_lengkap, password_hash, role, is_active
-        FROM public.ms_user
-        WHERE LOWER(username) = LOWER(${username})
-        LIMIT 1;
-      `;
-
-      if (rows.length === 0) {
-        return NextResponse.json({ ok: false, error: 'Username atau password salah' }, { status: 401 });
-      }
-
-      const user = rows[0];
-
-      if (!user.is_active) {
-        return NextResponse.json({ ok: false, error: 'Akun dinonaktifkan. Hubungi Administrator.' }, { status: 403 });
-      }
-
-      // Validasi password terhadap password_hash
-      if (user.password_hash !== password) {
-        return NextResponse.json({ ok: false, error: 'Username atau password salah' }, { status: 401 });
-      }
-
-      // Catat waktu login terakhir
-      try {
-        await sql`UPDATE public.ms_user SET last_login = now() WHERE id = ${user.id};`;
-      } catch {}
-
-      // Catat ke audit trail log aktivitas
-      try {
-        await sql`
-          INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-          VALUES (${user.username}, 'LOGIN', 'ms_user', ${'User @' + user.username + ' berhasil login (' + user.role + ')'}, now());
-        `;
-      } catch {}
-
-      return NextResponse.json({
-        ok: true,
-        data: {
-          id: user.id,
-          username: user.username,
-          nama_lengkap: user.nama_lengkap,
-          role: user.role,
-        },
-      });
     }
 
     // --- GARANSI (POST) ---
@@ -1220,19 +1381,20 @@ export async function POST(request: Request) {
             ${payload.imei1 || null}, ${payload.imei2 || null}, ${payload.nomor_seri || null},
             ${payload.merk_tipe}, ${payload.warna_kapasitas || null}, ${payload.tanggal_pembelian || null},
             ${payload.durasi_garansi || '1 Tahun'}, ${payload.jenis_garansi || 'Resmi'},
-            ${payload.status_garansi || 'Aktif'}, ${payload.create_by || null}
+            ${payload.status_garansi || 'Aktif'}, ${actor}
           )
           RETURNING *;
         `;
         try {
           await sql`
             INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-            VALUES (${payload.create_by || 'admin'}, 'INSERT', 'garansi', ${'Tambah Garansi: ' + payload.nama_pelanggan + ' (' + payload.merk_tipe + ')'}, now());
+            VALUES (${actor}, 'INSERT', 'garansi', ${'Tambah Garansi: ' + payload.nama_pelanggan + ' (' + payload.merk_tipe + ')'}, now());
           `;
         } catch {}
         return NextResponse.json({ ok: true, data: res[0] });
-      } catch (err: any) {
-        return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
+      } catch (err: unknown) {
+        console.error('Neon API createGaransi Error:', err);
+        return NextResponse.json({ ok: false, error: 'Gagal menyimpan data garansi' }, { status: 500 });
       }
     }
 
@@ -1260,12 +1422,13 @@ export async function POST(request: Request) {
         try {
           await sql`
             INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-            VALUES (${payload.update_by || 'admin'}, 'UPDATE', 'garansi', ${'Ubah Garansi ID ' + payload.id + ' (' + payload.nama_pelanggan + ')'}, now());
+            VALUES (${actor}, 'UPDATE', 'garansi', ${'Ubah Garansi ID ' + payload.id + ' (' + payload.nama_pelanggan + ')'}, now());
           `;
         } catch {}
         return NextResponse.json({ ok: true, data: res[0] });
-      } catch (err: any) {
-        return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
+      } catch (err: unknown) {
+        console.error('Neon API updateGaransi Error:', err);
+        return NextResponse.json({ ok: false, error: 'Gagal memperbarui data garansi' }, { status: 500 });
       }
     }
 
@@ -1275,12 +1438,13 @@ export async function POST(request: Request) {
         try {
           await sql`
             INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
-            VALUES ('admin', 'DELETE', 'garansi', ${'Hapus Garansi ID: ' + payload.id}, now());
+            VALUES (${actor}, 'DELETE', 'garansi', ${'Hapus Garansi ID: ' + payload.id}, now());
           `;
         } catch {}
         return NextResponse.json({ ok: true });
-      } catch (err: any) {
-        return NextResponse.json({ ok: false, error: err.message }, { status: 500 });
+      } catch (err: unknown) {
+        console.error('Neon API deleteGaransi Error:', err);
+        return NextResponse.json({ ok: false, error: 'Gagal menghapus data garansi' }, { status: 500 });
       }
     }
 
@@ -1288,7 +1452,7 @@ export async function POST(request: Request) {
   } catch (err: unknown) {
     console.error('Neon API POST Error:', err);
     return NextResponse.json(
-      { ok: false, error: err instanceof Error ? err.message : 'Database error' },
+      { ok: false, error: 'Terjadi kesalahan pada server' },
       { status: 500 }
     );
   }

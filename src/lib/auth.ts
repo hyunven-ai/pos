@@ -1,144 +1,120 @@
 import { Role, AuthUser } from './types';
-import { supabase } from './supabase';
 
 const STORAGE_KEY = 'series_ponsel_auth';
 
-// Demo accounts (sebelum Supabase Auth dikonfigurasi)
-const DEMO_ACCOUNTS = [
-  {
-    id: 1,
-    username: 'admin',
-    password: 'admin123',
-    nama_lengkap: 'Super Admin',
-    role: 'super_admin' as Role,
-  },
-  {
-    id: 2,
-    username: 'gudang',
-    password: 'gudang123',
-    nama_lengkap: 'Admin Gudang',
-    role: 'admin_gudang' as Role,
-  },
-  {
-    id: 3,
-    username: 'kasir',
-    password: 'kasir123',
-    nama_lengkap: 'Kasir 1',
-    role: 'kasir' as Role,
-  },
-];
+export interface LoginResult {
+  user: AuthUser | null;
+  error?: string;
+}
 
-export const DEMO_ACCOUNTS_PUBLIC = DEMO_ACCOUNTS.map(a => ({
-  username: a.username,
-  password: a.password,
-  role: a.role,
-  nama_lengkap: a.nama_lengkap,
-  is_active: true,
-}));
+export async function loginWithDetail(username: string, password: string): Promise<LoginResult> {
+  if (typeof window === 'undefined') {
+    return { user: null, error: 'Login hanya tersedia di browser' };
+  }
 
-async function callNeonLogin(username: string, password: string): Promise<AuthUser | null> {
-  if (typeof window === 'undefined') return null;
+  const uname = (username || '').trim();
+  const pass = (password || '').trim();
+
+  if (!uname || !pass) {
+    return { user: null, error: 'Username dan password wajib diisi.' };
+  }
+
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 6000);
+    const timeout = setTimeout(() => controller.abort(), 8000);
     const res = await fetch('/api/neon', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({
         action: 'login',
-        payload: { username, password },
+        payload: { username: uname, password: pass },
       }),
       signal: controller.signal,
     });
     clearTimeout(timeout);
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (json.ok && json.data) {
+
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.ok || !json?.data) {
       return {
+        user: null,
+        error: json?.error || 'Username atau password salah. Coba lagi.',
+      };
+    }
+
+    const user: AuthUser = {
+      id: Number(json.data.id),
+      username: json.data.username,
+      nama_lengkap: json.data.nama_lengkap,
+      role: json.data.role as Role,
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+    return { user };
+  } catch {
+    return {
+      user: null,
+      error: 'Tidak dapat terhubung ke server autentikasi. Periksa koneksi internet Anda.',
+    };
+  }
+}
+
+export async function login(username: string, password: string): Promise<AuthUser | null> {
+  const result = await loginWithDetail(username, password);
+  return result.user;
+}
+
+export async function verifyServerSession(): Promise<AuthUser | null> {
+  if (typeof window === 'undefined') return null;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch('/api/neon?action=me', {
+      method: 'GET',
+      credentials: 'same-origin',
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (res.status === 401 || res.status === 403) {
+      localStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
+
+    if (!res.ok) {
+      return getCurrentUser();
+    }
+
+    const json = await res.json();
+    if (json?.ok && json?.data) {
+      const verified: AuthUser = {
         id: Number(json.data.id),
         username: json.data.username,
         nama_lengkap: json.data.nama_lengkap,
         role: json.data.role as Role,
       };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(verified));
+      return verified;
     }
     return null;
   } catch {
-    return null;
+    // Offline: keep cached display user if present, API requests will still enforce server session when online
+    return getCurrentUser();
   }
 }
 
-function getStoredUsersFallback(): any[] {
-  if (typeof window === 'undefined') return DEMO_ACCOUNTS;
-  const stored = localStorage.getItem('series_ponsel_users');
-  if (!stored) {
-    const initial = DEMO_ACCOUNTS.map(a => ({ ...a, is_active: true }));
-    localStorage.setItem('series_ponsel_users', JSON.stringify(initial));
-    return initial;
-  }
-  try {
-    const parsed = JSON.parse(stored);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed.map(u => {
-        const demo = DEMO_ACCOUNTS.find(d => d.username.toLowerCase() === (u.username || '').toLowerCase());
-        return {
-          ...u,
-          password: u.password || u.password_hash || demo?.password || 'admin123',
-        };
-      });
-    }
-    return DEMO_ACCOUNTS.map(a => ({ ...a, is_active: true }));
-  } catch {
-    return DEMO_ACCOUNTS.map(a => ({ ...a, is_active: true }));
-  }
-}
-
-function loginFallback(username: string, password: string): AuthUser | null {
-  const users = getStoredUsersFallback();
-  const account = users.find(
-    a => a.username.toLowerCase() === username.toLowerCase() && 
-         (a.password === password || a.password_hash === password) && 
-         a.is_active !== false
-  );
-  if (!account) return null;
-
-  const user: AuthUser = {
-    id: account.id,
-    username: account.username,
-    nama_lengkap: account.nama_lengkap,
-    role: account.role,
-  };
-
-  if (typeof window !== 'undefined') {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
-  }
-
-  return user;
-}
-
-export async function login(username: string, password: string): Promise<AuthUser | null> {
-  const uname = (username || '').trim();
-  const pass = (password || '').trim();
-
-  // 1. Prioritas Utama: Autentikasi langsung ke Cloud Database Neon
-  try {
-    const neonUser = await callNeonLogin(uname, pass);
-    if (neonUser) {
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(neonUser));
-      }
-      return neonUser;
-    }
-  } catch (err) {
-    console.warn('Neon DB login error, mencoba fallback:', err);
-  }
-
-  // 2. Fallback offline atau local storage
-  return loginFallback(uname, pass);
-}
-
-export function logout() {
+export async function logout(): Promise<void> {
   if (typeof window !== 'undefined') {
     localStorage.removeItem(STORAGE_KEY);
+    try {
+      await fetch('/api/neon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ action: 'logout', payload: {} }),
+      });
+    } catch {
+      // Ignore network errors during logout
+    }
   }
 }
 
@@ -153,7 +129,7 @@ export function getCurrentUser(): AuthUser | null {
   }
 }
 
-// RBAC - Permission check
+// RBAC - Permission check (untuk tampilan menu; otorisasi sebenarnya diverifikasi di server)
 export const PERMISSIONS: Record<Role, string[]> = {
   super_admin: [
     'dashboard', 'master', 'stock', 'transaksi', 'pengaturan', 'laporan', 'barcode'

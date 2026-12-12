@@ -100,7 +100,7 @@ export default function PrintReceipt({
             />
           )}
 
-          <div className="receipt-shop-name">{settings.shopName || 'Kenzo'}</div>
+          <div className="receipt-shop-name">{settings.shopName || 'Kasir Pintar'}</div>
           {settings.addressLine1 && <div className="receipt-shop-address">{settings.addressLine1}</div>}
           {settings.addressLine2 && <div className="receipt-shop-address">{settings.addressLine2}</div>}
 

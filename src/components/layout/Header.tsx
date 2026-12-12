@@ -39,7 +39,7 @@ export default function Header({ user, isDarkMode, onToggleDarkMode, onToggleSid
 
       // Jika koneksi sehat dan ada antrean pending, sinkronkan otomatis di latar belakang
       if (state === 'online' && totalPending > 0 && !syncing) {
-        syncPendingSalesToNeon().catch(() => {});
+        syncPendingSalesToNeon().catch(() => { });
       }
     };
 
@@ -100,7 +100,7 @@ export default function Header({ user, isDarkMode, onToggleDarkMode, onToggleSid
           <button
             className="btn btn-secondary btn-sm header-install-btn"
             onClick={promptPwaInstall}
-            title="Install Kenzo POS ke Komputer / HP (Bisa buka tanpa internet)"
+            title="Install Kasir Pintar POS ke Komputer / HP (Bisa buka tanpa internet)"
             style={{
               display: 'flex',
               alignItems: 'center',

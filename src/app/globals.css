@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap');
+/* Fonts loaded via next/font/google in layout.tsx (--font-inter, --font-outfit) */
 
 /* ============================================
    CSS VARIABLES — Design System
@@ -143,7 +143,7 @@ html {
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: var(--font-inter), 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: var(--bg-main);
   color: var(--text-primary);
   line-height: 1.5;
@@ -2545,6 +2545,35 @@ html.dark .search-suggestion-bar {
     display: inline-flex !important;
   }
 }
+
+/* ============================================
+   ACCESSIBILITY & MOBILE TOUCH TARGETS
+   ============================================ */
+:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .btn,
+  .form-input,
+  .form-select,
+  .mobile-bottom-item {
+    min-height: 44px;
+  }
+
+  .btn-sm {
+    min-height: 38px;
+    padding: 8px 12px;
+  }
+
+  .table-wrapper,
+  .data-table-container {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
 
 
 

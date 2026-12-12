@@ -277,7 +277,7 @@ export default function BulkStockUploadModal({
   const handleDownloadTemplate = () => {
     const sampleRows = [
       ['', 'Lilin magic', activeCategory, 'Pcs', 'Harga Campur', 'bebas', '11', '3000', '8000', '', '', ''],
-      ['BRG-981434', 'Kaos Polos Combed 30s', activeCategory, 'Pcs', 'Kenzo', 'Supplier A', '24', '25000', '45000', 'L', 'Hitam', ''],
+      ['BRG-981434', 'Kaos Polos Combed 30s', activeCategory, 'Pcs', 'Kasir Pintar', 'Supplier A', '24', '25000', '45000', 'L', 'Hitam', ''],
       ['', 'Jepit bintang 12', activeCategory, 'Pcs', 'Harga Campur', 'bebas', '15', '7000', '12000', '', '', ''],
     ];
 

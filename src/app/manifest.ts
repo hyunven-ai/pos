@@ -2,9 +2,9 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Kenzo — POS & Inventaris',
-    short_name: 'Kasir Kenzo',
-    description: 'Sistem Kasir Point of Sale dan Manajemen Stok Toko Handphone Kenzo',
+    name: 'Kasir Pintar — POS & Inventaris',
+    short_name: 'Kasir Pintar',
+    description: 'Sistem Kasir Point of Sale dan Manajemen Stok Toko Handphone',
     start_url: '/',
     id: '/',
     display: 'standalone',
