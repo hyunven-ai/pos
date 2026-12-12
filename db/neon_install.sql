@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS public.ms_barang (
   harga_jual integer NOT NULL DEFAULT 0,
   warna character varying(256),
   ukuran character varying(256),
+  imei1 character varying(100),
+  imei2 character varying(100),
   keterangan text,
   create_time timestamp without time zone DEFAULT now() NOT NULL,
   create_by character varying(256),

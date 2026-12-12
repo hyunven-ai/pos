@@ -57,6 +57,7 @@ import type {
   DashboardStats, ChartDataPoint, KategoriSales,
   MsGaransi,
   MsKategori,
+  JenisToko,
   MsBarang,
   LogAktivitas,
   BestSellingProduct,
@@ -68,15 +69,22 @@ import type {
 // ============================================
 
 export const DEFAULT_KATEGORI_PRESETS: Omit<MsKategori, 'id' | 'create_time'>[] = [
-  // Toko Kelontong
-  { kode: 'SMBK', nama: 'Sembako', jenis_toko: 'kelontong', satuan_default: 'Kg', keterangan: 'Beras, Minyak, Gula, Tepung, Telur' },
-  { kode: 'SNK', nama: 'Makanan & Snack', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Biskuit, Keripik, Mie Instan, Roti' },
-  { kode: 'MNM', nama: 'Minuman', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Air Mineral, Kopi, Teh, Minuman Dingin' },
-  { kode: 'BMBU', nama: 'Bumbu & Bahan Masak', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Kecap, Saus, Garam, Bumbu Sachet' },
-  { kode: 'KBRS', nama: 'Kebersihan & Mandi', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Sabun, Sampo, Deterjen, Pasta Gigi' },
+  // Toko Handphone
+  { kode: 'HP', nama: 'Handphone Baru', jenis_toko: 'handphone', satuan_default: 'Unit', keterangan: 'Smartphone resmi & bergaransi' },
+  { kode: 'HPS', nama: 'Handphone Second', jenis_toko: 'handphone', satuan_default: 'Unit', keterangan: 'HP bekas / tukar tambah' },
+  { kode: 'AKS', nama: 'Aksesoris HP', jenis_toko: 'handphone', satuan_default: 'Pcs', keterangan: 'Charger, kabel data, casing, tempered glass, TWS' },
+  { kode: 'SPR', nama: 'Sparepart HP', jenis_toko: 'handphone', satuan_default: 'Pcs', keterangan: 'LCD, baterai, konektor, fleksibel' },
+  { kode: 'KTA', nama: 'Kartu Perdana & Kuota', jenis_toko: 'handphone', satuan_default: 'Pcs', keterangan: 'Kartu perdana, voucher data, e-SIM' },
+  { kode: 'SRV', nama: 'Jasa Service HP', jenis_toko: 'handphone', satuan_default: 'Jasa', keterangan: 'Biaya servis, ganti LCD, software/flashing' },
+  // Toko Sembako / Kelontong
+  { kode: 'SMBK', nama: 'Sembako', jenis_toko: 'kelontong', satuan_default: 'Kg', keterangan: 'Beras, minyak goreng, gula, tepung, telur' },
+  { kode: 'SNK', nama: 'Makanan & Snack', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Biskuit, keripik, mie instan, roti' },
+  { kode: 'MNM', nama: 'Minuman', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Air mineral, kopi, teh, minuman dingin' },
+  { kode: 'BMBU', nama: 'Bumbu & Bahan Masak', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Kecap, saus, garam, bumbu sachet' },
+  { kode: 'KBRS', nama: 'Kebersihan & Mandi', jenis_toko: 'kelontong', satuan_default: 'Pcs', keterangan: 'Sabun, sampo, deterjen, pasta gigi' },
   { kode: 'ROK', nama: 'Rokok & Tembakau', jenis_toko: 'kelontong', satuan_default: 'Bungkus', keterangan: 'Aneka rokok filter & kretek' },
-  { kode: 'GAS', nama: 'Gas & Galon', jenis_toko: 'kelontong', satuan_default: 'Tabung', keterangan: 'Gas LPG 3kg, Galon Aqua/Isi Ulang' },
-  // Toko Baju
+  { kode: 'GAS', nama: 'Gas & Galon', jenis_toko: 'kelontong', satuan_default: 'Tabung', keterangan: 'Gas LPG 3kg/12kg, galon air isi ulang' },
+  // Toko Baju & Fashion
   { kode: 'KAOS', nama: 'Kaos & T-Shirt', jenis_toko: 'baju', satuan_default: 'Pcs', keterangan: 'Kaos oblong, polo shirt, raglan' },
   { kode: 'KMJ', nama: 'Kemeja Pria & Wanita', jenis_toko: 'baju', satuan_default: 'Pcs', keterangan: 'Kemeja formal, kasual, batik' },
   { kode: 'CLN', nama: 'Celana & Rok', jenis_toko: 'baju', satuan_default: 'Pcs', keterangan: 'Jeans, chinos, celana kain, rok panjang' },
@@ -84,6 +92,20 @@ export const DEFAULT_KATEGORI_PRESETS: Omit<MsKategori, 'id' | 'create_time'>[] 
   { kode: 'ANK', nama: 'Pakaian Anak & Bayi', jenis_toko: 'baju', satuan_default: 'Set', keterangan: 'Baju setelan anak, romper, celana anak' },
   { kode: 'JKT', nama: 'Jaket & Outerwear', jenis_toko: 'baju', satuan_default: 'Pcs', keterangan: 'Jaket, hoodie, sweater, cardigan' },
   { kode: 'AKSF', nama: 'Aksesoris Fashion', jenis_toko: 'baju', satuan_default: 'Pcs', keterangan: 'Topi, sabuk, kaos kaki, syal' },
+  // Bengkel
+  { kode: 'OLI', nama: 'Oli & Pelumas', jenis_toko: 'bengkel', satuan_default: 'Botol', keterangan: 'Oli mesin, oli gardan, minyak rem, coolant' },
+  { kode: 'BAN', nama: 'Ban & Velg', jenis_toko: 'bengkel', satuan_default: 'Pcs', keterangan: 'Ban luar, ban dalam, pentil tubeless' },
+  { kode: 'SPB', nama: 'Sparepart Mesin & Rem', jenis_toko: 'bengkel', satuan_default: 'Pcs', keterangan: 'Kampas rem, busi, rantai, gear, v-belt, filter' },
+  { kode: 'AKB', nama: 'Aki & Kelistrikan', jenis_toko: 'bengkel', satuan_default: 'Pcs', keterangan: 'Aki kering/basah, lampu, sekring, klakson' },
+  { kode: 'BAUT', nama: 'Baut, Mur & Aksesoris', jenis_toko: 'bengkel', satuan_default: 'Pcs', keterangan: 'Baut body, spion, handgrip, cover' },
+  { kode: 'JSB', nama: 'Jasa Servis & Pasang', jenis_toko: 'bengkel', satuan_default: 'Jasa', keterangan: 'Tune up, ganti oli, tambal ban, servis ringan' },
+  // Furniture
+  { kode: 'SOFA', nama: 'Sofa & Kursi', jenis_toko: 'furniture', satuan_default: 'Unit', keterangan: 'Sofa tamu, kursi kerja, kursi makan, bangku' },
+  { kode: 'MEJA', nama: 'Meja', jenis_toko: 'furniture', satuan_default: 'Unit', keterangan: 'Meja makan, meja kerja, meja tamu, meja belajar' },
+  { kode: 'LMRI', nama: 'Lemari & Rak', jenis_toko: 'furniture', satuan_default: 'Unit', keterangan: 'Lemari pakaian, rak buku, rak TV, kabinet' },
+  { kode: 'KSR', nama: 'Tempat Tidur & Kasur', jenis_toko: 'furniture', satuan_default: 'Unit', keterangan: 'Dipan, kasur springbed, kasur busa, bantal' },
+  { kode: 'DPR', nama: 'Furniture Dapur', jenis_toko: 'furniture', satuan_default: 'Set', keterangan: 'Kitchen set, rak piring, meja kompor' },
+  { kode: 'DEK', nama: 'Dekorasi & Pelengkap', jenis_toko: 'furniture', satuan_default: 'Pcs', keterangan: 'Cermin, karpet, jam dinding, lampu hias' },
 ];
 
 function getLocalKategoris(): MsKategori[] {
@@ -214,35 +236,56 @@ export async function deleteKategori(id: number): Promise<void> {
   saveLocalKategoris(localList);
 }
 
-export async function seedContohKategori(preset: 'semua' | 'kelontong' | 'baju' = 'semua'): Promise<MsKategori[]> {
-  const filtered = DEFAULT_KATEGORI_PRESETS.filter(p => preset === 'semua' || p.jenis_toko === preset);
-  const current = getLocalKategoris();
-  const existingNames = new Set(current.map(c => c.nama.toLowerCase()));
-  
-  const toAdd = filtered.filter(p => !existingNames.has(p.nama.toLowerCase()));
-  if (toAdd.length === 0) return current;
+export async function deleteKategorisBulk(ids: number[]): Promise<{ deletedCount: number }> {
+  const cleanIds = Array.from(new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0)));
+  if (cleanIds.length === 0) return { deletedCount: 0 };
+  const idSet = new Set(cleanIds);
+  const res = await callNeonApi('deleteKategorisBulk', { ids: cleanIds }, 'POST');
+  const localList = getLocalKategoris().filter(k => !idSet.has(k.id));
+  saveLocalKategoris(localList);
+  if (typeof window !== 'undefined') {
+    setTimeout(() => window.dispatchEvent(new Event('kategori_updated')), 0);
+  }
+  return { deletedCount: res?.deletedCount ?? cleanIds.length };
+}
 
-  let maxId = current.length > 0 ? Math.max(...current.map(c => c.id)) : 0;
-  const newItems: MsKategori[] = toAdd.map(item => {
-    maxId++;
-    return {
-      ...item,
-      id: maxId,
-      is_active: true,
-      create_time: new Date().toISOString(),
-    };
-  });
+export async function seedContohKategori(
+  preset: 'semua' | JenisToko = 'semua',
+  existingItems?: MsKategori[]
+): Promise<{ items: MsKategori[]; addedCount: number }> {
+  const filtered = DEFAULT_KATEGORI_PRESETS.filter(p => preset === 'semua' || p.jenis_toko === preset);
+  const current = existingItems && existingItems.length > 0 ? existingItems : getLocalKategoris();
+  const existingNames = new Set(current.map(c => c.nama.toLowerCase()));
+
+  const toAdd = filtered.filter(p => !existingNames.has(p.nama.toLowerCase()));
+  if (toAdd.length === 0) return { items: current, addedCount: 0 };
+
+  const neonInserted = await callNeonApi('createKategorisBulk', { items: toAdd }, 'POST');
+
+  let newItems: MsKategori[];
+  if (Array.isArray(neonInserted) && neonInserted.length > 0) {
+    newItems = neonInserted as MsKategori[];
+  } else {
+    let maxId = current.length > 0 ? Math.max(...current.map(c => c.id)) : 0;
+    newItems = toAdd.map(item => {
+      maxId++;
+      return {
+        ...item,
+        id: maxId,
+        is_active: true,
+        create_time: new Date().toISOString(),
+      };
+    });
+  }
 
   const merged = [...current, ...newItems];
   saveLocalKategoris(merged);
-
-  try {
-    await supabase.from('ms_kategori').insert(toAdd);
-  } catch {
-    // ignore
+  invalidateSwrPrefix('kategoris');
+  if (typeof window !== 'undefined') {
+    setTimeout(() => window.dispatchEvent(new CustomEvent('kategori_updated')), 0);
   }
 
-  return merged;
+  return { items: merged, addedCount: newItems.length };
 }
 
 // ============================================
@@ -458,6 +501,23 @@ export async function deleteBarang(id: number): Promise<void> {
   invalidateSwrPrefix('dashboard');
 }
 
+export async function deleteBarangsBulk(ids: number[]): Promise<{ deletedCount: number }> {
+  const cleanIds = Array.from(new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0)));
+  if (cleanIds.length === 0) return { deletedCount: 0 };
+
+  const idSet = new Set(cleanIds);
+  const neonRes = await callNeonApi('deleteBarangsBulk', { ids: cleanIds }, 'POST');
+  const locals = getLocalBarangs().filter(b => !idSet.has(b.id));
+  saveLocalBarangs(locals);
+  await Promise.all(cleanIds.map(id => idbDeleteBarang(id)));
+  if (!neonRes) {
+    await enqueueOutboxAction('deleteBarangsBulk', { ids: cleanIds });
+  }
+  invalidateSwrPrefix('barangs');
+  invalidateSwrPrefix('dashboard');
+  return { deletedCount: neonRes?.deletedCount ?? cleanIds.length };
+}
+
 // ============================================
 // MASTER DATA (MERK, OPERATOR, SUPPLIER)
 // ============================================
@@ -558,6 +618,24 @@ export async function deleteMerk(id: number): Promise<void> {
   }
 }
 
+export async function deleteMerksBulk(ids: number[]): Promise<{ deletedCount: number }> {
+  const cleanIds = Array.from(new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0)));
+  if (cleanIds.length === 0) return { deletedCount: 0 };
+  const idSet = new Set(cleanIds);
+  const res = await callNeonApi('deleteMerksBulk', { ids: cleanIds }, 'POST');
+  if (typeof window !== 'undefined') {
+    const raw = localStorage.getItem('local_ms_merk');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as MsMerk[];
+        localStorage.setItem('local_ms_merk', JSON.stringify(parsed.filter(m => !idSet.has(m.id))));
+      } catch {}
+    }
+    setTimeout(() => window.dispatchEvent(new Event('merk_updated')), 0);
+  }
+  return { deletedCount: res?.deletedCount ?? cleanIds.length };
+}
+
 export async function getOperators(): Promise<MsOperator[]> {
   try {
     const neonRes = await callNeonApi('getOperators');
@@ -616,6 +694,23 @@ export async function deleteOperator(id: number): Promise<void> {
     const current = await getOperators();
     localStorage.setItem('local_ms_operator', JSON.stringify(current.filter(m => m.id !== id)));
   }
+}
+
+export async function deleteOperatorsBulk(ids: number[]): Promise<{ deletedCount: number }> {
+  const cleanIds = Array.from(new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0)));
+  if (cleanIds.length === 0) return { deletedCount: 0 };
+  const idSet = new Set(cleanIds);
+  const res = await callNeonApi('deleteOperatorsBulk', { ids: cleanIds }, 'POST');
+  if (typeof window !== 'undefined') {
+    const raw = localStorage.getItem('local_ms_operator');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as MsOperator[];
+        localStorage.setItem('local_ms_operator', JSON.stringify(parsed.filter(o => !idSet.has(o.id))));
+      } catch {}
+    }
+  }
+  return { deletedCount: res?.deletedCount ?? cleanIds.length };
 }
 
 export async function getSuppliers(): Promise<MsSupplier[]> {
@@ -708,6 +803,24 @@ export async function deleteSupplier(id: number): Promise<void> {
     localStorage.setItem('local_ms_supplier', JSON.stringify(current.filter(m => m.id !== id)));
     setTimeout(() => window.dispatchEvent(new Event('supplier_updated')), 0);
   }
+}
+
+export async function deleteSuppliersBulk(ids: number[]): Promise<{ deletedCount: number }> {
+  const cleanIds = Array.from(new Set(ids.map(Number).filter(id => Number.isInteger(id) && id > 0)));
+  if (cleanIds.length === 0) return { deletedCount: 0 };
+  const idSet = new Set(cleanIds);
+  const res = await callNeonApi('deleteSuppliersBulk', { ids: cleanIds }, 'POST');
+  if (typeof window !== 'undefined') {
+    const raw = localStorage.getItem('local_ms_supplier');
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as MsSupplier[];
+        localStorage.setItem('local_ms_supplier', JSON.stringify(parsed.filter(s => !idSet.has(s.id))));
+      } catch {}
+    }
+    setTimeout(() => window.dispatchEvent(new Event('supplier_updated')), 0);
+  }
+  return { deletedCount: res?.deletedCount ?? cleanIds.length };
 }
 
 // ============================================

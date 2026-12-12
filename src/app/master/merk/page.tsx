@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import DataTable from '@/components/ui/DataTable';
 import Modal from '@/components/ui/Modal';
-import { getMerks, createMerk, updateMerk, deleteMerk, getKategoris } from '@/lib/db';
+import { useBulkSelection, BulkDeleteAction } from '@/components/ui/BulkDeleteControls';
+import { getMerks, createMerk, updateMerk, deleteMerk, deleteMerksBulk, getKategoris } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth';
 import { formatDate } from '@/lib/utils';
 import type { MsMerk } from '@/lib/types';
@@ -86,12 +87,15 @@ export default function MerkPage() {
     }
   };
 
+  const { selectedIds, clearSelection, removeFromSelection, selectColumn } = useBulkSelection(data);
+
   const handleDelete = async (id: number) => {
     if (!confirm('Yakin hapus data merk ini?')) return;
     setDeleting(id);
     try {
       await deleteMerk(id);
       setData(prev => prev.filter(d => d.id !== id));
+      removeFromSelection(id);
     } catch {
       alert('Gagal menghapus data');
     } finally {
@@ -99,7 +103,15 @@ export default function MerkPage() {
     }
   };
 
+  const handleBulkDelete = async (ids: number[]) => {
+    await deleteMerksBulk(ids);
+    const deletedSet = new Set(ids);
+    setData(prev => prev.filter(d => !deletedSet.has(d.id)));
+    clearSelection();
+  };
+
   const columns = [
+    selectColumn,
     {
       key: 'nama',
       label: 'Nama Merk',
@@ -173,6 +185,14 @@ export default function MerkPage() {
         loading={loading}
         onAdd={openAdd}
         addLabel="+ Tambah Merk"
+        extraActions={
+          <BulkDeleteAction
+            selectedIds={selectedIds}
+            itemLabel="merk"
+            onClear={clearSelection}
+            onConfirmDelete={handleBulkDelete}
+          />
+        }
       />
 
       <Modal

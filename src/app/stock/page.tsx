@@ -12,8 +12,10 @@ import FormField from '@/components/ui/FormField';
 import {
   getBarangs,
   createBarang,
+  createBarangsBulk,
   updateBarang,
   deleteBarang,
+  deleteBarangsBulk,
   getKategoris,
   getMerks,
   createMerk,
@@ -22,10 +24,12 @@ import {
 } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth';
 import { formatRupiah, formatDate } from '@/lib/utils';
-import type { MsBarang, MsKategori, MsMerk, MsSupplier } from '@/lib/types';
+import type { MsBarang, MsKategori, MsMerk, MsSupplier, JenisToko } from '@/lib/types';
 
-const SATUAN_LIST = [
+const ALL_SATUAN_LIST = [
   'Pcs',
+  'Unit',
+  'Jasa',
   'Kg',
   'Gram',
   'Dus',
@@ -42,6 +46,98 @@ const SATUAN_LIST = [
   'Pouch',
 ];
 
+interface StockFormTemplate {
+  label: string;
+  icon: string;
+  satuans: string[];
+  namaLabel: string;
+  namaPlaceholder: string;
+  ukuranLabel: string;
+  ukuranPlaceholder: string;
+  warnaLabel: string;
+  warnaPlaceholder: string;
+  supportsImei?: boolean;
+}
+
+const STOCK_FORM_TEMPLATES: Record<JenisToko, StockFormTemplate> = {
+  handphone: {
+    label: 'Toko Handphone',
+    icon: '📱',
+    satuans: ['Unit', 'Pcs', 'Jasa'],
+    namaLabel: 'Model / Tipe HP atau Nama Produk',
+    namaPlaceholder: 'Contoh: iPhone 15 128GB / Itel Power 80 6+6/128GB...',
+    ukuranLabel: 'RAM / Storage (Opsional)',
+    ukuranPlaceholder: 'Contoh: 8/256GB, 6/128GB...',
+    warnaLabel: 'Warna (Opsional)',
+    warnaPlaceholder: 'Contoh: Hitam, Biru, Titanium...',
+    supportsImei: true,
+  },
+  kelontong: {
+    label: 'Toko Sembako',
+    icon: '🏪',
+    satuans: ['Pcs', 'Kg', 'Gram', 'Dus', 'Pack', 'Bungkus', 'Botol', 'Tabung', 'Karung', 'Pouch'],
+    namaLabel: 'Nama Barang / Produk',
+    namaPlaceholder: 'Contoh: Beras Rojo Lele 5kg / Minyak Bimoli 2L...',
+    ukuranLabel: 'Berat / Isi Kemasan (Opsional)',
+    ukuranPlaceholder: 'Contoh: 5 Kg, 2 Liter, 85g...',
+    warnaLabel: 'Varian / Rasa (Opsional)',
+    warnaPlaceholder: 'Contoh: Original, Pedas, Refill...',
+  },
+  baju: {
+    label: 'Toko Baju',
+    icon: '👕',
+    satuans: ['Pcs', 'Set', 'Lusin', 'Kodi', 'Pack'],
+    namaLabel: 'Nama Pakaian / Produk',
+    namaPlaceholder: 'Contoh: Kaos Combed 30s / Kemeja Flanel...',
+    ukuranLabel: 'Ukuran / Size (Opsional)',
+    ukuranPlaceholder: 'Contoh: S, M, L, XL, XXL, All Size...',
+    warnaLabel: 'Warna / Motif (Opsional)',
+    warnaPlaceholder: 'Contoh: Hitam, Navy, Putih, Polos...',
+  },
+  bengkel: {
+    label: 'Bengkel',
+    icon: '🔧',
+    satuans: ['Pcs', 'Botol', 'Set', 'Unit', 'Jasa'],
+    namaLabel: 'Nama Sparepart / Oli / Jasa',
+    namaPlaceholder: 'Contoh: Oli MPX2 0.8L / Kampas Rem Vario...',
+    ukuranLabel: 'Spek / Kecocokan Kendaraan (Opsional)',
+    ukuranPlaceholder: 'Contoh: 10W-40 0.8L, Beat / Vario 125...',
+    warnaLabel: 'Varian / Tipe (Opsional)',
+    warnaPlaceholder: 'Contoh: Depan, Belakang, Original...',
+  },
+  furniture: {
+    label: 'Furniture',
+    icon: '🛋️',
+    satuans: ['Unit', 'Set', 'Pcs', 'Meter'],
+    namaLabel: 'Nama Furniture / Produk',
+    namaPlaceholder: 'Contoh: Sofa Minimalis 3 Seater / Meja Kerja...',
+    ukuranLabel: 'Dimensi P × L × T (Opsional)',
+    ukuranPlaceholder: 'Contoh: 180 x 80 x 75 cm...',
+    warnaLabel: 'Warna / Bahan (Opsional)',
+    warnaPlaceholder: 'Contoh: Kayu Jati, Abu-abu, Putih...',
+  },
+  umum: {
+    label: 'Umum',
+    icon: '📦',
+    satuans: ALL_SATUAN_LIST,
+    namaLabel: 'Nama Barang / Produk',
+    namaPlaceholder: 'Contoh: Nama produk...',
+    ukuranLabel: 'Ukuran / Size (Opsional)',
+    ukuranPlaceholder: 'Contoh: S, M, L, XL, 2L, 5kg...',
+    warnaLabel: 'Warna / Varian (Opsional)',
+    warnaPlaceholder: 'Contoh: Hitam, Navy, Putih...',
+  },
+};
+
+function isHpImeiCategory(kategoriName: string, jenisToko?: JenisToko): boolean {
+  if (jenisToko !== 'handphone') return false;
+  const lower = kategoriName.toLowerCase();
+  if (lower.includes('aksesoris') || lower.includes('sparepart') || lower.includes('kuota') || lower.includes('perdana') || lower.includes('service') || lower.includes('jasa')) {
+    return false;
+  }
+  return true;
+}
+
 const emptyForm = {
   barcode: '',
   nama: '',
@@ -54,6 +150,8 @@ const emptyForm = {
   harga_jual: 0,
   warna: '',
   ukuran: '',
+  imei1: '',
+  imei2: '',
   keterangan: '',
 };
 
@@ -78,7 +176,15 @@ function StockContent() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [form, setForm] = useState(emptyForm);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanTarget, setScanTarget] = useState<{ type: 'barcode' } | { type: 'imei1' | 'imei2'; index: number }>({ type: 'barcode' });
+  const [imeiMode, setImeiMode] = useState(false);
+  const [imeiRows, setImeiRows] = useState<{ imei1: string; imei2: string; warna: string }[]>([
+    { imei1: '', imei2: '', warna: '' },
+  ]);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkDeleteModalOpen, setBulkDeleteModalOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // Filters
   const [filterSupplier, setFilterSupplier] = useState('');
@@ -134,13 +240,16 @@ function StockContent() {
         ? kategoriQuery
         : categories[0]?.nama || 'Sembako';
     const foundKat = categories.find(k => k.nama === initialKategori);
+    const useImei = isHpImeiCategory(initialKategori, foundKat?.jenis_toko);
 
     setForm({
       ...emptyForm,
       barcode: `BRG-${Date.now().toString().slice(-6)}`,
       kategori: initialKategori,
-      satuan: foundKat?.satuan_default || 'Pcs',
+      satuan: foundKat?.satuan_default || (foundKat?.jenis_toko === 'handphone' ? 'Unit' : 'Pcs'),
     });
+    setImeiMode(useImei);
+    setImeiRows([{ imei1: '', imei2: '', warna: '' }]);
     setError('');
     setFieldErrors({});
     setModalOpen(true);
@@ -148,6 +257,7 @@ function StockContent() {
 
   const openEdit = (row: MsBarang) => {
     setEditing(row);
+    const foundKat = categories.find(k => k.nama === row.kategori);
     setForm({
       barcode: row.barcode,
       nama: row.nama,
@@ -160,8 +270,11 @@ function StockContent() {
       harga_jual: row.harga_jual,
       warna: row.warna || '',
       ukuran: row.ukuran || '',
+      imei1: row.imei1 || '',
+      imei2: row.imei2 || '',
       keterangan: row.keterangan || '',
     });
+    setImeiMode(Boolean(row.imei1 || row.imei2 || isHpImeiCategory(row.kategori, foundKat?.jenis_toko)));
     setError('');
     setFieldErrors({});
     setModalOpen(true);
@@ -176,24 +289,54 @@ function StockContent() {
 
   const handleKategoriFormChange = (newKatName: string) => {
     const kat = categories.find(k => k.nama === newKatName);
+    const tmpl = STOCK_FORM_TEMPLATES[kat?.jenis_toko || 'umum'];
+    const defaultSatuan = kat?.satuan_default || tmpl.satuans[0] || 'Pcs';
     setForm(f => ({
       ...f,
       kategori: newKatName,
-      satuan: kat?.satuan_default || f.satuan || 'Pcs',
+      satuan: tmpl.satuans.includes(defaultSatuan) ? defaultSatuan : tmpl.satuans[0],
     }));
+    if (!editing) {
+      const useImei = isHpImeiCategory(newKatName, kat?.jenis_toko);
+      setImeiMode(useImei);
+      if (useImei && imeiRows.length === 0) {
+        setImeiRows([{ imei1: '', imei2: '', warna: '' }]);
+      }
+    }
   };
+
+  const activeFormTemplateKey: JenisToko = useMemo(() => {
+    const kat = categories.find(k => k.nama === form.kategori);
+    return kat?.jenis_toko || 'umum';
+  }, [categories, form.kategori]);
+
+  const activeFormTemplate = STOCK_FORM_TEMPLATES[activeFormTemplateKey] || STOCK_FORM_TEMPLATES.umum;
+
+  const availableSatuans = useMemo(() => {
+    if (form.satuan && !activeFormTemplate.satuans.includes(form.satuan)) {
+      return [form.satuan, ...activeFormTemplate.satuans];
+    }
+    return activeFormTemplate.satuans;
+  }, [activeFormTemplate, form.satuan]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const errors: Record<string, string> = {};
+    const isMultiImeiCreate = !editing && activeFormTemplate.supportsImei && imeiMode;
 
     if (!form.nama.trim()) {
-      errors.nama = 'Nama barang wajib diisi. Contoh: Indomie Goreng / Kaos Combed 30s.';
+      errors.nama = 'Nama barang wajib diisi.';
     }
-    if (!form.barcode.trim()) {
+    if (!isMultiImeiCreate && !form.barcode.trim()) {
       errors.barcode = 'Barcode wajib diisi. Klik "⚡ Acak" untuk membuat kode barcode otomatis.';
     }
-    if (form.qty < 0) {
+    if (isMultiImeiCreate) {
+      const validRows = imeiRows.filter(r => r.imei1.trim().length > 0);
+      if (validRows.length === 0) {
+        errors.imei = 'Minimal satu baris IMEI 1 wajib diisi.';
+      }
+    }
+    if (!isMultiImeiCreate && form.qty < 0) {
       errors.qty = 'Stok fisik tidak boleh bernilai negatif. Masukkan angka minimal 0.';
     }
     if (form.harga_modal < 0) {
@@ -214,31 +357,84 @@ function StockContent() {
     setSaving(true);
     setError('');
     try {
-      const payload = {
-        barcode: form.barcode.trim(),
-        nama: form.nama.trim(),
-        kategori: form.kategori,
-        merk: form.merk.trim() || undefined,
-        supplier: form.supplier.trim() || undefined,
-        satuan: form.satuan || 'Pcs',
-        qty: Number(form.qty) || 0,
-        harga_modal: Number(form.harga_modal) || 0,
-        harga_jual: Number(form.harga_jual) || 0,
-        warna: form.warna.trim() || undefined,
-        ukuran: form.ukuran.trim() || undefined,
-        keterangan: form.keterangan.trim() || undefined,
-      };
+      if (isMultiImeiCreate) {
+        const validRows = imeiRows
+          .map(r => ({
+            imei1: r.imei1.trim(),
+            imei2: r.imei2.trim() || undefined,
+            warna: r.warna.trim() || form.warna.trim() || undefined,
+          }))
+          .filter(r => r.imei1.length > 0);
 
-      if (editing) {
-        await updateBarang(editing.id, {
-          ...payload,
-          update_by: user?.username,
-        });
+        if (validRows.length === 1) {
+          const row = validRows[0];
+          await createBarang({
+            barcode: row.imei1,
+            nama: form.nama.trim(),
+            kategori: form.kategori,
+            merk: form.merk.trim() || undefined,
+            supplier: form.supplier.trim() || undefined,
+            satuan: form.satuan || 'Unit',
+            qty: 1,
+            harga_modal: Number(form.harga_modal) || 0,
+            harga_jual: Number(form.harga_jual) || 0,
+            warna: row.warna,
+            ukuran: form.ukuran.trim() || undefined,
+            imei1: row.imei1,
+            imei2: row.imei2,
+            keterangan: form.keterangan.trim() || undefined,
+            create_by: user?.username,
+          });
+        } else {
+          await createBarangsBulk(
+            validRows.map(row => ({
+              barcode: row.imei1,
+              nama: form.nama.trim(),
+              kategori: form.kategori,
+              merk: form.merk.trim() || undefined,
+              supplier: form.supplier.trim() || undefined,
+              satuan: form.satuan || 'Unit',
+              qty: 1,
+              harga_modal: Number(form.harga_modal) || 0,
+              harga_jual: Number(form.harga_jual) || 0,
+              warna: row.warna,
+              ukuran: form.ukuran.trim() || undefined,
+              imei1: row.imei1,
+              imei2: row.imei2,
+              keterangan: form.keterangan.trim() || undefined,
+            })),
+            { duplicateMode: 'skip', create_by: user?.username }
+          );
+        }
       } else {
-        await createBarang({
-          ...payload,
-          create_by: user?.username,
-        });
+        const payload = {
+          barcode: form.barcode.trim(),
+          nama: form.nama.trim(),
+          kategori: form.kategori,
+          merk: form.merk.trim() || undefined,
+          supplier: form.supplier.trim() || undefined,
+          satuan: form.satuan || 'Pcs',
+          qty: Number(form.qty) || 0,
+          harga_modal: Number(form.harga_modal) || 0,
+          harga_jual: Number(form.harga_jual) || 0,
+          warna: form.warna.trim() || undefined,
+          ukuran: form.ukuran.trim() || undefined,
+          imei1: form.imei1.trim() || undefined,
+          imei2: form.imei2.trim() || undefined,
+          keterangan: form.keterangan.trim() || undefined,
+        };
+
+        if (editing) {
+          await updateBarang(editing.id, {
+            ...payload,
+            update_by: user?.username,
+          });
+        } else {
+          await createBarang({
+            ...payload,
+            create_by: user?.username,
+          });
+        }
       }
 
       await loadData();
@@ -256,10 +452,27 @@ function StockContent() {
     try {
       await deleteBarang(id);
       setData(prev => prev.filter(d => d.id !== id));
+      setSelectedIds(prev => prev.filter(sid => sid !== id));
     } catch {
       alert('Gagal menghapus barang');
     } finally {
       setDeleting(null);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      await deleteBarangsBulk(selectedIds);
+      const deletedSet = new Set(selectedIds);
+      setData(prev => prev.filter(d => !deletedSet.has(d.id)));
+      setSelectedIds([]);
+      setBulkDeleteModalOpen(false);
+    } catch {
+      alert('Gagal menghapus barang secara masal');
+    } finally {
+      setBulkDeleting(false);
     }
   };
 
@@ -301,7 +514,50 @@ function StockContent() {
     return categories.find(k => k.nama === kategoriQuery);
   }, [categories, kategoriQuery]);
 
+  // Selection helpers
+  const filteredIdSet = useMemo(() => new Set(filteredData.map(item => item.id)), [filteredData]);
+  const visibleSelectedCount = useMemo(
+    () => selectedIds.filter(id => filteredIdSet.has(id)).length,
+    [selectedIds, filteredIdSet]
+  );
+  const allFilteredSelected = filteredData.length > 0 && visibleSelectedCount === filteredData.length;
+
+  const toggleSelectRow = (id: number) => {
+    setSelectedIds(prev => (prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]));
+  };
+
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      setSelectedIds(prev => prev.filter(id => !filteredIdSet.has(id)));
+    } else {
+      setSelectedIds(prev => Array.from(new Set([...prev, ...filteredData.map(item => item.id)])));
+    }
+  };
+
   const columns = [
+    {
+      key: 'select',
+      label: (
+        <input
+          type="checkbox"
+          checked={allFilteredSelected}
+          onChange={toggleSelectAll}
+          aria-label="Pilih semua barang yang tampil"
+          title="Pilih semua barang yang tampil"
+          style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#e53935' }}
+        />
+      ),
+      width: '44px',
+      render: (row: MsBarang) => (
+        <input
+          type="checkbox"
+          checked={selectedIds.includes(row.id)}
+          onChange={() => toggleSelectRow(row.id)}
+          aria-label={`Pilih ${row.nama}`}
+          style={{ width: 16, height: 16, cursor: 'pointer', accentColor: '#e53935' }}
+        />
+      ),
+    },
     {
       key: 'barcode',
       label: 'Barcode / Kode',
@@ -335,6 +591,8 @@ function StockContent() {
             {row.ukuran && <span>Ukuran: {row.ukuran}</span>}
             {row.warna && <span>Warna: {row.warna}</span>}
             {row.supplier && <span>Supplier: {row.supplier}</span>}
+            {row.imei1 && <span className="font-mono">IMEI 1: {row.imei1}</span>}
+            {row.imei2 && <span className="font-mono">IMEI 2: {row.imei2}</span>}
           </div>
         </div>
       ),
@@ -607,16 +865,40 @@ function StockContent() {
           </button>
         )}
 
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
-          onClick={() => setBulkModalOpen(true)}
-          title="Import banyak barang sekaligus via file CSV atau Copy-Paste dari Excel"
-        >
-          <span>📤</span>
-          <span>Upload Massal</span>
-        </button>
+        <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          {selectedIds.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setSelectedIds([])}
+                title="Batalkan pilihan"
+              >
+                ✕ Batal ({selectedIds.length})
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger btn-sm"
+                style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
+                onClick={() => setBulkDeleteModalOpen(true)}
+                id="btn-bulk-delete-barang"
+              >
+                <span>🗑️</span>
+                <span>Hapus Masal ({selectedIds.length})</span>
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}
+            onClick={() => setBulkModalOpen(true)}
+            title="Import banyak barang sekaligus via file CSV atau Copy-Paste dari Excel"
+          >
+            <span>📤</span>
+            <span>Upload Massal</span>
+          </button>
+        </div>
       </div>
 
       {/* Stock DataTable */}
@@ -664,6 +946,50 @@ function StockContent() {
       >
         {error && <div className="alert alert-error mb-16">{error}</div>}
         <form onSubmit={handleSave}>
+          {/* Template & Mode Banner */}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: 10,
+              padding: '10px 12px',
+              borderRadius: 8,
+              background: 'var(--bg-main)',
+              border: '1px solid var(--border-light, #27272a)',
+              marginBottom: 14,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+              <span className="badge badge-info">
+                {activeFormTemplate.icon} Template: {activeFormTemplate.label}
+              </span>
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Satuan: {availableSatuans.join(', ')}
+              </span>
+            </div>
+
+            {!editing && activeFormTemplate.supportsImei && (
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${imeiMode ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setImeiMode(true)}
+                >
+                  📱 Input IMEI (1 &amp; 2)
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-sm ${!imeiMode ? 'btn-primary' : 'btn-outline'}`}
+                  onClick={() => setImeiMode(false)}
+                >
+                  📦 Stok Reguler
+                </button>
+              </div>
+            )}
+          </div>
+
           <div
             style={{
               display: 'grid',
@@ -671,57 +997,62 @@ function StockContent() {
               gap: 16,
             }}
           >
-            {/* Barcode Section */}
-            <FormField
-              label="Barcode / Kode Produk"
-              required
-              error={fieldErrors.barcode}
-              hint="Scan dengan barcode scanner atau klik ⚡ Acak."
-            >
-              <div style={{ display: 'flex', gap: 6 }}>
-                <input
-                  type="text"
-                  className="form-control font-mono"
-                  style={{
-                    minWidth: 0,
-                    flex: 1,
-                    borderColor: fieldErrors.barcode ? '#ef4444' : undefined,
-                  }}
-                  placeholder="Scan barcode..."
-                  value={form.barcode}
-                  onChange={e => {
-                    setForm(f => ({ ...f, barcode: e.target.value }));
-                    if (fieldErrors.barcode) setFieldErrors(prev => ({ ...prev, barcode: '' }));
-                  }}
-                  id="input-barcode"
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  style={{ whiteSpace: 'nowrap', padding: '0 10px' }}
-                  onClick={() => setScannerOpen(true)}
-                  title="Scan Barcode via Kamera"
-                >
-                  📷 Scan
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  style={{ whiteSpace: 'nowrap', padding: '0 10px' }}
-                  onClick={() => {
-                    generateBarcode();
-                    if (fieldErrors.barcode) setFieldErrors(prev => ({ ...prev, barcode: '' }));
-                  }}
-                  title="Buat barcode unik otomatis"
-                >
-                  ⚡ Acak
-                </button>
-              </div>
-            </FormField>
+            {/* Barcode Section (Disembunyikan saat mode multi-IMEI karena barcode = IMEI 1) */}
+            {(editing || !activeFormTemplate.supportsImei || !imeiMode) && (
+              <FormField
+                label="Barcode / Kode Produk"
+                required
+                error={fieldErrors.barcode}
+                hint="Scan dengan barcode scanner atau klik ⚡ Acak."
+              >
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    type="text"
+                    className="form-control font-mono"
+                    style={{
+                      minWidth: 0,
+                      flex: 1,
+                      borderColor: fieldErrors.barcode ? '#ef4444' : undefined,
+                    }}
+                    placeholder="Scan barcode..."
+                    value={form.barcode}
+                    onChange={e => {
+                      setForm(f => ({ ...f, barcode: e.target.value }));
+                      if (fieldErrors.barcode) setFieldErrors(prev => ({ ...prev, barcode: '' }));
+                    }}
+                    id="input-barcode"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ whiteSpace: 'nowrap', padding: '0 10px' }}
+                    onClick={() => {
+                      setScanTarget({ type: 'barcode' });
+                      setScannerOpen(true);
+                    }}
+                    title="Scan Barcode via Kamera"
+                  >
+                    📷 Scan
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ whiteSpace: 'nowrap', padding: '0 10px' }}
+                    onClick={() => {
+                      generateBarcode();
+                      if (fieldErrors.barcode) setFieldErrors(prev => ({ ...prev, barcode: '' }));
+                    }}
+                    title="Buat barcode unik otomatis"
+                  >
+                    ⚡ Acak
+                  </button>
+                </div>
+              </FormField>
+            )}
 
             {/* Nama Barang */}
             <FormField
-              label="Nama Barang / Produk"
+              label={activeFormTemplate.namaLabel}
               required
               error={fieldErrors.nama}
             >
@@ -729,7 +1060,7 @@ function StockContent() {
                 type="text"
                 className="form-control"
                 style={{ borderColor: fieldErrors.nama ? '#ef4444' : undefined }}
-                placeholder="Contoh: Beras Rojo Lele 5kg / Kaos Combed 30s..."
+                placeholder={activeFormTemplate.namaPlaceholder}
                 value={form.nama}
                 onChange={e => {
                   setForm(f => ({ ...f, nama: e.target.value }));
@@ -749,15 +1080,18 @@ function StockContent() {
                 required
                 id="input-kategori-barang"
               >
-                {categories.map(k => (
-                  <option key={k.id} value={k.nama}>
-                    {k.nama} ({k.jenis_toko === 'kelontong' ? 'Kelontong' : k.jenis_toko === 'baju' ? 'Baju' : 'Umum'})
-                  </option>
-                ))}
+                {categories.map(k => {
+                  const tmpl = STOCK_FORM_TEMPLATES[k.jenis_toko] || STOCK_FORM_TEMPLATES.umum;
+                  return (
+                    <option key={k.id} value={k.nama}>
+                      {k.nama} ({tmpl.label})
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
-            {/* Satuan */}
+            {/* Satuan (Ringkas sesuai template usaha) */}
             <div className="form-group">
               <label className="form-label">Satuan Standar</label>
               <select
@@ -766,7 +1100,7 @@ function StockContent() {
                 onChange={e => setForm(f => ({ ...f, satuan: e.target.value }))}
                 id="input-satuan-barang"
               >
-                {SATUAN_LIST.map(s => (
+                {availableSatuans.map(s => (
                   <option key={s} value={s}>
                     {s}
                   </option>
@@ -912,6 +1246,148 @@ function StockContent() {
               </div>
             </div>
 
+            {/* Multi-Baris IMEI 1 & IMEI 2 untuk Toko Handphone (Mode Tambah) */}
+            {!editing && activeFormTemplate.supportsImei && imeiMode && (
+              <div
+                style={{
+                  gridColumn: '1 / -1',
+                  padding: 12,
+                  borderRadius: 8,
+                  background: 'var(--bg-main)',
+                  border: `1px solid ${fieldErrors.imei ? '#ef4444' : 'var(--border-light, #27272a)'}`,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>
+                    📱 Daftar IMEI Unit ({imeiRows.length} Unit)
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => setImeiRows(prev => [...prev, { imei1: '', imei2: '', warna: '' }])}
+                  >
+                    + Tambah Baris IMEI
+                  </button>
+                </div>
+                {fieldErrors.imei && (
+                  <div style={{ fontSize: 12, color: '#ef4444', marginBottom: 8 }}>{fieldErrors.imei}</div>
+                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {imeiRows.map((row, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                        gap: 8,
+                        alignItems: 'center',
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <input
+                          type="text"
+                          className="form-control font-mono"
+                          placeholder={`IMEI 1 (Unit ${idx + 1}) *`}
+                          value={row.imei1}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setImeiRows(prev => prev.map((r, i) => (i === idx ? { ...r, imei1: val } : r)));
+                            if (fieldErrors.imei) setFieldErrors(prev => ({ ...prev, imei: '' }));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ padding: '0 8px' }}
+                          title="Scan IMEI 1"
+                          onClick={() => {
+                            setScanTarget({ type: 'imei1', index: idx });
+                            setScannerOpen(true);
+                          }}
+                        >
+                          📷
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <input
+                          type="text"
+                          className="form-control font-mono"
+                          placeholder="IMEI 2 (Opsional)"
+                          value={row.imei2}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setImeiRows(prev => prev.map((r, i) => (i === idx ? { ...r, imei2: val } : r)));
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ padding: '0 8px' }}
+                          title="Scan IMEI 2"
+                          onClick={() => {
+                            setScanTarget({ type: 'imei2', index: idx });
+                            setScannerOpen(true);
+                          }}
+                        >
+                          📷
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <input
+                          type="text"
+                          className="form-control"
+                          placeholder="Warna unit (mis. Hitam)"
+                          value={row.warna}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setImeiRows(prev => prev.map((r, i) => (i === idx ? { ...r, warna: val } : r)));
+                          }}
+                        />
+                        {imeiRows.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            onClick={() => setImeiRows(prev => prev.filter((_, i) => i !== idx))}
+                            title="Hapus baris IMEI"
+                          >
+                            ✕
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Edit Single IMEI 1 & IMEI 2 saat Edit Barang */}
+            {editing && (activeFormTemplate.supportsImei || form.imei1 || form.imei2) && (
+              <>
+                <div className="form-group">
+                  <label className="form-label">IMEI 1 (Opsional)</label>
+                  <input
+                    type="text"
+                    className="form-control font-mono"
+                    placeholder="Masukkan IMEI 1..."
+                    value={form.imei1}
+                    onChange={e => setForm(f => ({ ...f, imei1: e.target.value }))}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">IMEI 2 (Opsional)</label>
+                  <input
+                    type="text"
+                    className="form-control font-mono"
+                    placeholder="Masukkan IMEI 2..."
+                    value={form.imei2}
+                    onChange={e => setForm(f => ({ ...f, imei2: e.target.value }))}
+                  />
+                </div>
+              </>
+            )}
+
             {/* Qty, Harga Modal & Harga Jual (3 Kolom Sejajar & Rapi) */}
             <div
               className="form-grid-3"
@@ -919,25 +1395,38 @@ function StockContent() {
                 gridColumn: '1 / -1',
               }}
             >
-              <FormField
-                label="Jumlah Stok Fisik"
-                required
-                error={fieldErrors.qty}
-                style={{ marginBottom: 0 }}
-              >
-                <input
-                  type="number"
-                  min="0"
-                  className="form-control"
-                  style={{ borderColor: fieldErrors.qty ? '#ef4444' : undefined }}
-                  value={form.qty}
-                  onChange={e => {
-                    setForm(f => ({ ...f, qty: Math.max(0, parseInt(e.target.value) || 0) }));
-                    if (fieldErrors.qty) setFieldErrors(prev => ({ ...prev, qty: '' }));
-                  }}
-                  id="input-qty-barang"
-                />
-              </FormField>
+              {(!editing && activeFormTemplate.supportsImei && imeiMode) ? (
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label">Jumlah Unit IMEI</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={`${imeiRows.filter(r => r.imei1.trim()).length} Unit (1 unit/baris)`}
+                    readOnly
+                    disabled
+                  />
+                </div>
+              ) : (
+                <FormField
+                  label="Jumlah Stok Fisik"
+                  required
+                  error={fieldErrors.qty}
+                  style={{ marginBottom: 0 }}
+                >
+                  <input
+                    type="number"
+                    min="0"
+                    className="form-control"
+                    style={{ borderColor: fieldErrors.qty ? '#ef4444' : undefined }}
+                    value={form.qty}
+                    onChange={e => {
+                      setForm(f => ({ ...f, qty: Math.max(0, parseInt(e.target.value) || 0) }));
+                      if (fieldErrors.qty) setFieldErrors(prev => ({ ...prev, qty: '' }));
+                    }}
+                    id="input-qty-barang"
+                  />
+                </FormField>
+              )}
 
               <FormField
                 label="Harga Modal (Rp)"
@@ -974,28 +1463,30 @@ function StockContent() {
               </FormField>
             </div>
 
-            {/* Ukuran & Warna */}
+            {/* Ukuran & Warna (Label & Placeholder sesuai template usaha) */}
             <div className="form-group">
-              <label className="form-label">Ukuran / Size (Opsional)</label>
+              <label className="form-label">{activeFormTemplate.ukuranLabel}</label>
               <input
                 type="text"
                 className="form-control"
-                placeholder="Contoh: S, M, L, XL, 32, 2L, 5kg..."
+                placeholder={activeFormTemplate.ukuranPlaceholder}
                 value={form.ukuran}
                 onChange={e => setForm(f => ({ ...f, ukuran: e.target.value }))}
               />
             </div>
 
-            <div className="form-group">
-              <label className="form-label">Warna / Varian (Opsional)</label>
-              <input
-                type="text"
-                className="form-control"
-                placeholder="Contoh: Hitam, Navy, Putih, Pedas Manis..."
-                value={form.warna}
-                onChange={e => setForm(f => ({ ...f, warna: e.target.value }))}
-              />
-            </div>
+            {(editing || !activeFormTemplate.supportsImei || !imeiMode) && (
+              <div className="form-group">
+                <label className="form-label">{activeFormTemplate.warnaLabel}</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder={activeFormTemplate.warnaPlaceholder}
+                  value={form.warna}
+                  onChange={e => setForm(f => ({ ...f, warna: e.target.value }))}
+                />
+              </div>
+            )}
 
             {/* Keterangan (Spans full width) */}
             <div className="form-group" style={{ gridColumn: '1 / -1' }}>
@@ -1017,7 +1508,14 @@ function StockContent() {
         isOpen={scannerOpen}
         onClose={() => setScannerOpen(false)}
         onScanSuccess={code => {
-          setForm(f => ({ ...f, barcode: code }));
+          if (scanTarget.type === 'barcode') {
+            setForm(f => ({ ...f, barcode: code }));
+          } else {
+            const { type, index } = scanTarget;
+            setImeiRows(prev =>
+              prev.map((r, i) => (i === index ? { ...r, [type]: code } : r))
+            );
+          }
           setScannerOpen(false);
         }}
       />
@@ -1032,6 +1530,43 @@ function StockContent() {
         username={user?.username}
         onSuccess={loadData}
       />
+
+      {/* Bulk Delete Confirmation Modal */}
+      <Modal
+        isOpen={bulkDeleteModalOpen}
+        onClose={() => !bulkDeleting && setBulkDeleteModalOpen(false)}
+        size="sm"
+        title="Konfirmasi Hapus Masal"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setBulkDeleteModalOpen(false)}
+              disabled={bulkDeleting}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              onClick={handleBulkDelete}
+              disabled={bulkDeleting}
+              id="btn-confirm-bulk-delete"
+            >
+              {bulkDeleting ? <div className="spinner" style={{ width: 14, height: 14 }} /> : null}
+              {bulkDeleting ? 'Menghapus...' : `Ya, Hapus ${selectedIds.length} Barang`}
+            </button>
+          </>
+        }
+      >
+        <div style={{ fontSize: 14, lineHeight: 1.5, color: 'var(--text-primary)' }}>
+          Anda akan menghapus <strong>{selectedIds.length} barang</strong> terpilih dari stok secara permanen.
+          <div style={{ marginTop: 8, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            Tindakan ini tidak dapat dibatalkan dan akan dicatat pada log aktivitas.
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import DataTable from '@/components/ui/DataTable';
 import Modal from '@/components/ui/Modal';
-import { getOperators, createOperator, updateOperator, deleteOperator } from '@/lib/db';
+import { useBulkSelection, BulkDeleteAction } from '@/components/ui/BulkDeleteControls';
+import { getOperators, createOperator, updateOperator, deleteOperator, deleteOperatorsBulk } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth';
 import { formatDate } from '@/lib/utils';
 import type { MsOperator } from '@/lib/types';
@@ -44,13 +45,23 @@ export default function OperatorPage() {
     } finally { setSaving(false); }
   };
 
+  const { selectedIds, clearSelection, removeFromSelection, selectColumn } = useBulkSelection(data);
+
   const handleDelete = async (id: number) => {
     if (!confirm('Hapus operator ini?')) return;
-    try { await deleteOperator(id); setData(d => d.filter(r => r.id !== id)); }
+    try { await deleteOperator(id); setData(d => d.filter(r => r.id !== id)); removeFromSelection(id); }
     catch { alert('Gagal menghapus'); }
   };
 
+  const handleBulkDelete = async (ids: number[]) => {
+    await deleteOperatorsBulk(ids);
+    const deletedSet = new Set(ids);
+    setData(prev => prev.filter(r => !deletedSet.has(r.id)));
+    clearSelection();
+  };
+
   const columns = [
+    selectColumn,
     {
       key: 'nama', label: 'Nama Operator',
       render: (row: MsOperator) => <span style={{ fontWeight: 500 }}>{row.nama}</span>,
@@ -80,6 +91,14 @@ export default function OperatorPage() {
         columns={columns}
         data={data}
         loading={loading} onAdd={openAdd} addLabel="+ Tambah Operator"
+        extraActions={
+          <BulkDeleteAction
+            selectedIds={selectedIds}
+            itemLabel="operator"
+            onClear={clearSelection}
+            onConfirmDelete={handleBulkDelete}
+          />
+        }
       />
       <Modal isOpen={modalOpen} onClose={closeModal} title={editing ? 'Edit Operator' : 'Tambah Operator'}
         footer={

@@ -17,7 +17,7 @@ export interface MsUser {
   update_by?: string;
 }
 
-export type JenisToko = 'kelontong' | 'baju' | 'umum';
+export type JenisToko = 'handphone' | 'kelontong' | 'baju' | 'bengkel' | 'furniture' | 'umum';
 
 export interface MsKategori {
   id: number;
@@ -78,6 +78,8 @@ export interface MsBarang {
   harga_jual: number;
   warna?: string;
   ukuran?: string;
+  imei1?: string;
+  imei2?: string;
   keterangan?: string;
   create_time: string;
   create_by?: string;

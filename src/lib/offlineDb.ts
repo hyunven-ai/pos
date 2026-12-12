@@ -18,6 +18,7 @@ export type OutboxAction =
   | 'createBarang'
   | 'updateBarang'
   | 'deleteBarang'
+  | 'deleteBarangsBulk'
   | 'createBarangsBulk';
 
 export interface OutboxEntry {

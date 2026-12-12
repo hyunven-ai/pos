@@ -16,12 +16,38 @@ import type { Role } from '@/lib/types';
 
 const VALID_ROLES: Role[] = ['super_admin', 'admin_gudang', 'kasir'];
 
+let imeiColumnsEnsured = false;
+async function ensureBarangImeiColumns() {
+  if (imeiColumnsEnsured || !sql) return;
+  try {
+    await sql`
+      ALTER TABLE public.ms_barang
+        ADD COLUMN IF NOT EXISTS imei1 character varying(100),
+        ADD COLUMN IF NOT EXISTS imei2 character varying(100);
+    `;
+    imeiColumnsEnsured = true;
+  } catch {
+    // Ignore if lacking DDL privileges; queries will surface if columns are missing
+  }
+}
+
 function parsePagination(searchParams: URLSearchParams, defaultLimit: number, maxLimit: number) {
   const rawLimit = Number(searchParams.get('limit'));
   const rawOffset = Number(searchParams.get('offset'));
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), maxLimit) : defaultLimit;
   const offset = Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
   return { limit, offset };
+}
+
+function parseBulkIds(payload: Record<string, unknown>, maxCount = 500): number[] {
+  const rawIds = Array.isArray(payload?.ids) ? payload.ids : [];
+  return Array.from(
+    new Set(
+      rawIds
+        .map((id: unknown) => Number(id))
+        .filter((id: number) => Number.isInteger(id) && id > 0)
+    )
+  ).slice(0, maxCount);
 }
 
 export async function GET(request: Request) {
@@ -72,6 +98,7 @@ export async function GET(request: Request) {
     }
 
     if (action === 'getBarangs') {
+      await ensureBarangImeiColumns();
       const kategori = searchParams.get('kategori');
       const { limit, offset } = parsePagination(searchParams, 500, 2000);
       const isKasir = session.role === 'kasir';
@@ -80,7 +107,7 @@ export async function GET(request: Request) {
         data = await sql`
           SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
                  ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
-                 harga_jual, warna, ukuran, keterangan, create_time, create_by, update_time, update_by
+                 harga_jual, warna, ukuran, imei1, imei2, keterangan, create_time, create_by, update_time, update_by
           FROM public.ms_barang
           WHERE kategori = ${kategori}
           ORDER BY create_time DESC
@@ -90,7 +117,7 @@ export async function GET(request: Request) {
         data = await sql`
           SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
                  ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
-                 harga_jual, warna, ukuran, keterangan, create_time, create_by, update_time, update_by
+                 harga_jual, warna, ukuran, imei1, imei2, keterangan, create_time, create_by, update_time, update_by
           FROM public.ms_barang
           ORDER BY create_time DESC
           LIMIT ${limit} OFFSET ${offset};
@@ -116,15 +143,16 @@ export async function GET(request: Request) {
 
     // --- PENCARIAN BARANG POS / KASIR ---
     if (action === 'searchProducts') {
+      await ensureBarangImeiColumns();
       const q = (searchParams.get('q') || '').trim().slice(0, 100);
       const pattern = `%${q}%`;
       const isKasir = session.role === 'kasir';
       const data = await sql`
         SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
                ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
-               harga_jual, warna, ukuran
+               harga_jual, warna, ukuran, imei1, imei2
         FROM public.ms_barang
-        WHERE (nama ILIKE ${pattern} OR merk ILIKE ${pattern} OR barcode ILIKE ${pattern} OR kategori ILIKE ${pattern})
+        WHERE (nama ILIKE ${pattern} OR merk ILIKE ${pattern} OR barcode ILIKE ${pattern} OR kategori ILIKE ${pattern} OR imei1 ILIKE ${pattern} OR imei2 ILIKE ${pattern})
           AND qty > 0
         ORDER BY nama ASC
         LIMIT 20;
@@ -133,17 +161,18 @@ export async function GET(request: Request) {
     }
 
     if (action === 'searchBarcode') {
+      await ensureBarangImeiColumns();
       const barcode = (searchParams.get('barcode') || '').trim().slice(0, 100);
       const pattern = `%${barcode}%`;
       const isKasir = session.role === 'kasir';
       const data = await sql`
         SELECT id, barcode, nama, kategori, merk, supplier, satuan, qty,
                ${isKasir ? sql`0::numeric AS harga_modal` : sql`harga_modal`},
-               harga_jual, warna, ukuran
+               harga_jual, warna, ukuran, imei1, imei2
         FROM public.ms_barang
-        WHERE (barcode ILIKE ${barcode} OR id::text = ${barcode} OR nama ILIKE ${pattern})
+        WHERE (barcode ILIKE ${barcode} OR imei1 ILIKE ${barcode} OR imei2 ILIKE ${barcode} OR id::text = ${barcode} OR nama ILIKE ${pattern})
           AND qty > 0
-        ORDER BY (barcode = ${barcode}) DESC, nama ASC
+        ORDER BY (barcode = ${barcode} OR imei1 = ${barcode} OR imei2 = ${barcode}) DESC, nama ASC
         LIMIT 1;
       `;
       return NextResponse.json({ ok: true, data: data[0] || null });
@@ -790,10 +819,39 @@ export async function POST(request: Request) {
     if (action === 'createKategori') {
       const res = await sql`
         INSERT INTO public.ms_kategori (kode, nama, jenis_toko, satuan_default, keterangan, create_by)
-        VALUES (${payload.kode}, ${payload.nama}, ${payload.jenis_toko || 'kelontong'}, ${payload.satuan_default || 'Pcs'}, ${payload.keterangan || null}, ${payload.create_by || null})
+        VALUES (${payload.kode}, ${payload.nama}, ${payload.jenis_toko || 'kelontong'}, ${payload.satuan_default || 'Pcs'}, ${payload.keterangan || null}, ${actor})
         RETURNING *;
       `;
       return NextResponse.json({ ok: true, data: res[0] });
+    }
+
+    if (action === 'createKategorisBulk') {
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      if (items.length === 0) {
+        return NextResponse.json({ ok: true, data: [] });
+      }
+      const inserted: unknown[] = [];
+      for (const item of items.slice(0, 100)) {
+        const nama = typeof item?.nama === 'string' ? item.nama.trim() : '';
+        if (!nama) continue;
+        const kode = (typeof item?.kode === 'string' ? item.kode.trim().toUpperCase() : '') || nama.slice(0, 4).toUpperCase();
+        const res = await sql`
+          INSERT INTO public.ms_kategori (kode, nama, jenis_toko, satuan_default, keterangan, create_by)
+          VALUES (${kode}, ${nama}, ${item.jenis_toko || 'umum'}, ${item.satuan_default || 'Pcs'}, ${item.keterangan || null}, ${actor})
+          ON CONFLICT (nama) DO NOTHING
+          RETURNING *;
+        `;
+        if (res[0]) inserted.push(res[0]);
+      }
+      if (inserted.length > 0) {
+        try {
+          await sql`
+            INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
+            VALUES (${actor}, 'INSERT', 'ms_kategori', ${`Muat template ${inserted.length} kategori baru`}, now());
+          `;
+        } catch {}
+      }
+      return NextResponse.json({ ok: true, data: inserted });
     }
 
     if (action === 'updateKategori') {
@@ -811,8 +869,29 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true });
     }
 
+    if (action === 'deleteKategorisBulk') {
+      const ids = parseBulkIds(payload);
+      if (ids.length === 0) {
+        return NextResponse.json({ ok: false, error: 'Pilih minimal satu kategori untuk dihapus' }, { status: 400 });
+      }
+      const deleted = await sql`
+        DELETE FROM public.ms_kategori
+        WHERE id = ANY(${ids}::int[])
+        RETURNING id;
+      `;
+      const deletedIds = deleted.map(r => Number(r.id));
+      try {
+        await sql`
+          INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
+          VALUES (${actor}, 'DELETE', 'ms_kategori', ${`Hapus massal ${deletedIds.length} kategori`}, now());
+        `;
+      } catch {}
+      return NextResponse.json({ ok: true, data: { deletedCount: deletedIds.length, deletedIds } });
+    }
+
     // --- BARANG ---
     if (action === 'createBarang') {
+      await ensureBarangImeiColumns();
       if (payload.client_tx_id && payload.barcode) {
         const existing = await sql`
           SELECT * FROM public.ms_barang WHERE barcode = ${payload.barcode} LIMIT 1;
@@ -822,8 +901,8 @@ export async function POST(request: Request) {
         }
       }
       const res = await sql`
-        INSERT INTO public.ms_barang (barcode, nama, kategori, merk, supplier, satuan, qty, harga_modal, harga_jual, warna, ukuran, keterangan, create_by)
-        VALUES (${payload.barcode}, ${payload.nama}, ${payload.kategori}, ${payload.merk || null}, ${payload.supplier || null}, ${payload.satuan || 'Pcs'}, ${payload.qty || 0}, ${payload.harga_modal || 0}, ${payload.harga_jual || 0}, ${payload.warna || null}, ${payload.ukuran || null}, ${payload.keterangan || null}, ${actor})
+        INSERT INTO public.ms_barang (barcode, nama, kategori, merk, supplier, satuan, qty, harga_modal, harga_jual, warna, ukuran, imei1, imei2, keterangan, create_by)
+        VALUES (${payload.barcode}, ${payload.nama}, ${payload.kategori}, ${payload.merk || null}, ${payload.supplier || null}, ${payload.satuan || 'Pcs'}, ${payload.qty || 0}, ${payload.harga_modal || 0}, ${payload.harga_jual || 0}, ${payload.warna || null}, ${payload.ukuran || null}, ${payload.imei1 || null}, ${payload.imei2 || null}, ${payload.keterangan || null}, ${actor})
         RETURNING *;
       `;
       try {
@@ -836,6 +915,7 @@ export async function POST(request: Request) {
     }
 
     if (action === 'createBarangsBulk') {
+      await ensureBarangImeiColumns();
       const items = Array.isArray(payload.items) ? payload.items : [];
       const duplicateMode: 'skip' | 'restock' = payload.duplicateMode === 'restock' ? 'restock' : 'skip';
 
@@ -889,8 +969,8 @@ export async function POST(request: Request) {
         }
 
         const ins = await sql`
-          INSERT INTO public.ms_barang (barcode, nama, kategori, merk, supplier, satuan, qty, harga_modal, harga_jual, warna, ukuran, keterangan, create_by)
-          VALUES (${barcode}, ${item.nama}, ${item.kategori}, ${item.merk || null}, ${item.supplier || null}, ${item.satuan || 'Pcs'}, ${Number(item.qty) || 0}, ${Number(item.harga_modal) || 0}, ${Number(item.harga_jual) || 0}, ${item.warna || null}, ${item.ukuran || null}, ${item.keterangan || null}, ${actor})
+          INSERT INTO public.ms_barang (barcode, nama, kategori, merk, supplier, satuan, qty, harga_modal, harga_jual, warna, ukuran, imei1, imei2, keterangan, create_by)
+          VALUES (${barcode}, ${item.nama}, ${item.kategori}, ${item.merk || null}, ${item.supplier || null}, ${item.satuan || 'Pcs'}, ${Number(item.qty) || 0}, ${Number(item.harga_modal) || 0}, ${Number(item.harga_jual) || 0}, ${item.warna || null}, ${item.ukuran || null}, ${item.imei1 || null}, ${item.imei2 || null}, ${item.keterangan || null}, ${actor})
           RETURNING *;
         `;
         if (ins[0]) {
@@ -910,9 +990,10 @@ export async function POST(request: Request) {
     }
 
     if (action === 'updateBarang') {
+      await ensureBarangImeiColumns();
       const res = await sql`
         UPDATE public.ms_barang
-        SET barcode = ${payload.barcode}, nama = ${payload.nama}, kategori = ${payload.kategori}, merk = ${payload.merk || null}, supplier = ${payload.supplier || null}, satuan = ${payload.satuan || 'Pcs'}, qty = ${payload.qty || 0}, harga_modal = ${payload.harga_modal || 0}, harga_jual = ${payload.harga_jual || 0}, warna = ${payload.warna || null}, ukuran = ${payload.ukuran || null}, keterangan = ${payload.keterangan || null}, update_time = now(), update_by = ${actor}
+        SET barcode = ${payload.barcode}, nama = ${payload.nama}, kategori = ${payload.kategori}, merk = ${payload.merk || null}, supplier = ${payload.supplier || null}, satuan = ${payload.satuan || 'Pcs'}, qty = ${payload.qty || 0}, harga_modal = ${payload.harga_modal || 0}, harga_jual = ${payload.harga_jual || 0}, warna = ${payload.warna || null}, ukuran = ${payload.ukuran || null}, imei1 = ${payload.imei1 || null}, imei2 = ${payload.imei2 || null}, keterangan = ${payload.keterangan || null}, update_time = now(), update_by = ${actor}
         WHERE id = ${payload.id}
         RETURNING *;
       `;
@@ -934,6 +1015,40 @@ export async function POST(request: Request) {
         `;
       } catch {}
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'deleteBarangsBulk') {
+      const rawIds = Array.isArray(payload.ids) ? payload.ids : [];
+      const ids = Array.from(
+        new Set(
+          rawIds
+            .map((id: unknown) => Number(id))
+            .filter((id: number) => Number.isInteger(id) && id > 0)
+        )
+      ).slice(0, 500);
+
+      if (ids.length === 0) {
+        return NextResponse.json({ ok: false, error: 'Pilih minimal satu barang untuk dihapus' }, { status: 400 });
+      }
+
+      const deleted = await sql`
+        DELETE FROM public.ms_barang
+        WHERE id = ANY(${ids}::int[])
+        RETURNING id;
+      `;
+      const deletedIds = deleted.map(r => Number(r.id));
+
+      try {
+        await sql`
+          INSERT INTO public.log_aktivitas (username, aksi, tabel, detail, waktu)
+          VALUES (${actor}, 'DELETE', 'ms_barang', ${`Hapus massal ${deletedIds.length} data barang (ID: ${deletedIds.slice(0, 10).join(', ')}${deletedIds.length > 10 ? ', ...' : ''})`}, now());
+        `;
+      } catch {}
+
+      return NextResponse.json({
+        ok: true,
+        data: { deletedCount: deletedIds.length, deletedIds },
+      });
     }
 
     // --- SYNC PENJUALAN OFFLINE KE NEON ---
@@ -1177,10 +1292,30 @@ export async function POST(request: Request) {
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail)
-          VALUES ('admin', 'DELETE', 'ms_merk', ${'Hapus merk ID: ' + payload.id});
+          VALUES (${actor}, 'DELETE', 'ms_merk', ${'Hapus merk ID: ' + payload.id});
         `;
       } catch {}
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'deleteMerksBulk') {
+      const ids = parseBulkIds(payload);
+      if (ids.length === 0) {
+        return NextResponse.json({ ok: false, error: 'Pilih minimal satu merk untuk dihapus' }, { status: 400 });
+      }
+      const deleted = await sql`
+        DELETE FROM public.ms_merk
+        WHERE id = ANY(${ids}::int[])
+        RETURNING id;
+      `;
+      const deletedIds = deleted.map(r => Number(r.id));
+      try {
+        await sql`
+          INSERT INTO public.log_aktivitas (username, aksi, tabel, detail)
+          VALUES (${actor}, 'DELETE', 'ms_merk', ${`Hapus massal ${deletedIds.length} merk`});
+        `;
+      } catch {}
+      return NextResponse.json({ ok: true, data: { deletedCount: deletedIds.length, deletedIds } });
     }
 
     if (action === 'createSupplier') {
@@ -1220,16 +1355,36 @@ export async function POST(request: Request) {
       try {
         await sql`
           INSERT INTO public.log_aktivitas (username, aksi, tabel, detail)
-          VALUES ('admin', 'DELETE', 'ms_supplier', ${'Hapus supplier ID: ' + payload.id});
+          VALUES (${actor}, 'DELETE', 'ms_supplier', ${'Hapus supplier ID: ' + payload.id});
         `;
       } catch {}
       return NextResponse.json({ ok: true });
     }
 
+    if (action === 'deleteSuppliersBulk') {
+      const ids = parseBulkIds(payload);
+      if (ids.length === 0) {
+        return NextResponse.json({ ok: false, error: 'Pilih minimal satu supplier untuk dihapus' }, { status: 400 });
+      }
+      const deleted = await sql`
+        DELETE FROM public.ms_supplier
+        WHERE id = ANY(${ids}::int[])
+        RETURNING id;
+      `;
+      const deletedIds = deleted.map(r => Number(r.id));
+      try {
+        await sql`
+          INSERT INTO public.log_aktivitas (username, aksi, tabel, detail)
+          VALUES (${actor}, 'DELETE', 'ms_supplier', ${`Hapus massal ${deletedIds.length} supplier`});
+        `;
+      } catch {}
+      return NextResponse.json({ ok: true, data: { deletedCount: deletedIds.length, deletedIds } });
+    }
+
     if (action === 'createOperator') {
       const res = await sql`
         INSERT INTO public.ms_operator (nama, create_by)
-        VALUES (${payload.nama}, ${payload.create_by || null})
+        VALUES (${payload.nama}, ${actor})
         RETURNING *;
       `;
       return NextResponse.json({ ok: true, data: res[0] });
@@ -1237,6 +1392,26 @@ export async function POST(request: Request) {
     if (action === 'deleteOperator') {
       await sql`DELETE FROM public.ms_operator WHERE id = ${payload.id};`;
       return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'deleteOperatorsBulk') {
+      const ids = parseBulkIds(payload);
+      if (ids.length === 0) {
+        return NextResponse.json({ ok: false, error: 'Pilih minimal satu operator untuk dihapus' }, { status: 400 });
+      }
+      const deleted = await sql`
+        DELETE FROM public.ms_operator
+        WHERE id = ANY(${ids}::int[])
+        RETURNING id;
+      `;
+      const deletedIds = deleted.map(r => Number(r.id));
+      try {
+        await sql`
+          INSERT INTO public.log_aktivitas (username, aksi, tabel, detail)
+          VALUES (${actor}, 'DELETE', 'ms_operator', ${`Hapus massal ${deletedIds.length} operator`});
+        `;
+      } catch {}
+      return NextResponse.json({ ok: true, data: { deletedCount: deletedIds.length, deletedIds } });
     }
 
     // --- USER MANAGEMENT (POST) ---

@@ -3,12 +3,15 @@
 import { useState, useEffect, useMemo } from 'react';
 import DataTable from '@/components/ui/DataTable';
 import Modal from '@/components/ui/Modal';
+import { useBulkSelection, BulkDeleteAction } from '@/components/ui/BulkDeleteControls';
 import {
   getKategoris,
   createKategori,
   updateKategori,
   deleteKategori,
+  deleteKategorisBulk,
   seedContohKategori,
+  DEFAULT_KATEGORI_PRESETS,
 } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth';
 import { formatDate } from '@/lib/utils';
@@ -16,6 +19,8 @@ import type { MsKategori, JenisToko } from '@/lib/types';
 
 const SATUAN_OPTIONS = [
   'Pcs',
+  'Unit',
+  'Jasa',
   'Kg',
   'Gram',
   'Dus',
@@ -31,6 +36,45 @@ const SATUAN_OPTIONS = [
   'Lainnya',
 ];
 
+const JENIS_TOKO_META: Record<JenisToko, { label: string; icon: string; badgeClass: string; desc: string }> = {
+  handphone: {
+    label: 'Toko Handphone',
+    icon: '📱',
+    badgeClass: 'badge-info',
+    desc: 'HP baru/second, aksesoris, sparepart, kuota & jasa servis',
+  },
+  kelontong: {
+    label: 'Toko Sembako',
+    icon: '🏪',
+    badgeClass: 'badge-success',
+    desc: 'Sembako, snack, minuman, bumbu, kebersihan, rokok & gas',
+  },
+  baju: {
+    label: 'Toko Baju',
+    icon: '👕',
+    badgeClass: 'badge-purple',
+    desc: 'Kaos, kemeja, celana, gamis, pakaian anak, jaket & aksesoris',
+  },
+  bengkel: {
+    label: 'Bengkel',
+    icon: '🔧',
+    badgeClass: 'badge-warning',
+    desc: 'Oli, ban, sparepart mesin, aki, baut & jasa servis',
+  },
+  furniture: {
+    label: 'Furniture',
+    icon: '🛋️',
+    badgeClass: 'badge-teal',
+    desc: 'Sofa, meja, lemari, kasur, furniture dapur & dekorasi',
+  },
+  umum: {
+    label: 'Umum',
+    icon: '📦',
+    badgeClass: 'badge-gray',
+    desc: 'Kategori umum lintas jenis usaha',
+  },
+};
+
 export default function KategoriStockPage() {
   const user = getCurrentUser();
   const [data, setData] = useState<MsKategori[]>([]);
@@ -41,6 +85,9 @@ export default function KategoriStockPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [templateModalOpen, setTemplateModalOpen] = useState(false);
+  const [selectedPreset, setSelectedPreset] = useState<'semua' | JenisToko>('handphone');
+  const [seeding, setSeeding] = useState(false);
 
   // Form State
   const [form, setForm] = useState({
@@ -158,18 +205,18 @@ export default function KategoriStockPage() {
   };
 
   const handleSeedPresets = async () => {
-    if (!confirm('Muat template kategori standar untuk Toko Kelontong & Baju?')) return;
-    setLoading(true);
+    setSeeding(true);
     try {
-      const updated = await seedContohKategori('semua');
-      setData(updated);
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('kategori_updated'));
+      const { items, addedCount } = await seedContohKategori(selectedPreset, data);
+      setData(items);
+      setTemplateModalOpen(false);
+      if (addedCount === 0) {
+        alert('Semua kategori dari template tersebut sudah ada.');
       }
     } catch {
       alert('Gagal memuat template kategori');
     } finally {
-      setLoading(false);
+      setSeeding(false);
     }
   };
 
@@ -179,16 +226,53 @@ export default function KategoriStockPage() {
     return data.filter(d => d.jenis_toko === filterJenis);
   }, [data, filterJenis]);
 
+  const { selectedIds, clearSelection, selectColumn } = useBulkSelection(filteredData);
+
+  const handleBulkDelete = async (ids: number[]) => {
+    await deleteKategorisBulk(ids);
+    const deletedSet = new Set(ids);
+    setData(prev => prev.filter(d => !deletedSet.has(d.id)));
+    clearSelection();
+  };
+
   // Counts
   const counts = useMemo(() => {
-    const total = data.length;
-    const kelontong = data.filter(d => d.jenis_toko === 'kelontong').length;
-    const baju = data.filter(d => d.jenis_toko === 'baju').length;
-    const umum = data.filter(d => d.jenis_toko === 'umum').length;
-    return { total, kelontong, baju, umum };
+    const map: Record<JenisToko, number> = {
+      handphone: 0,
+      kelontong: 0,
+      baju: 0,
+      bengkel: 0,
+      furniture: 0,
+      umum: 0,
+    };
+    for (const d of data) {
+      if (d.jenis_toko && map[d.jenis_toko] !== undefined) {
+        map[d.jenis_toko]++;
+      } else {
+        map.umum++;
+      }
+    }
+    return { total: data.length, ...map };
   }, [data]);
 
+  const templatePreview = useMemo(() => {
+    const existingNames = new Set(data.map(c => c.nama.toLowerCase()));
+    const list = DEFAULT_KATEGORI_PRESETS.filter(
+      p => selectedPreset === 'semua' || p.jenis_toko === selectedPreset
+    );
+    return list.map(item => ({
+      ...item,
+      exists: existingNames.has(item.nama.toLowerCase()),
+    }));
+  }, [data, selectedPreset]);
+
+  const newTemplateCount = useMemo(
+    () => templatePreview.filter(item => !item.exists).length,
+    [templatePreview]
+  );
+
   const columns = [
+    selectColumn,
     {
       key: 'kode',
       label: 'Kode',
@@ -218,13 +302,12 @@ export default function KategoriStockPage() {
       label: 'Jenis Usaha / Toko',
       width: '180px',
       render: (row: MsKategori) => {
-        if (row.jenis_toko === 'kelontong') {
-          return <span className="badge badge-success">🏪 Toko Kelontong</span>;
-        }
-        if (row.jenis_toko === 'baju') {
-          return <span className="badge badge-purple">👕 Toko Baju</span>;
-        }
-        return <span className="badge badge-info">📦 Umum</span>;
+        const meta = JENIS_TOKO_META[row.jenis_toko] || JENIS_TOKO_META.umum;
+        return (
+          <span className={`badge ${meta.badgeClass}`}>
+            {meta.icon} {meta.label}
+          </span>
+        );
       },
     },
     {
@@ -309,35 +392,28 @@ export default function KategoriStockPage() {
           >
             Semua ({counts.total})
           </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${filterJenis === 'kelontong' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setFilterJenis('kelontong')}
-          >
-            🏪 Toko Kelontong ({counts.kelontong})
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${filterJenis === 'baju' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setFilterJenis('baju')}
-          >
-            👕 Toko Baju ({counts.baju})
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${filterJenis === 'umum' ? 'btn-primary' : 'btn-outline'}`}
-            onClick={() => setFilterJenis('umum')}
-          >
-            📦 Umum ({counts.umum})
-          </button>
+          {(['handphone', 'kelontong', 'baju', 'bengkel', 'furniture', 'umum'] as JenisToko[]).map(jenis => {
+            const meta = JENIS_TOKO_META[jenis];
+            return (
+              <button
+                key={jenis}
+                type="button"
+                className={`btn btn-sm ${filterJenis === jenis ? 'btn-primary' : 'btn-outline'}`}
+                onClick={() => setFilterJenis(jenis)}
+              >
+                {meta.icon} {meta.label} ({counts[jenis]})
+              </button>
+            );
+          })}
         </div>
 
         <div>
           <button
             type="button"
             className="btn btn-outline btn-sm"
-            onClick={handleSeedPresets}
-            title="Muat contoh kategori kelontong dan pakaian otomatis"
+            onClick={() => setTemplateModalOpen(true)}
+            title="Pilih dan muat template kategori berdasarkan jenis usaha"
+            id="btn-open-template-kategori"
           >
             💡 Muat Template Kategori
           </button>
@@ -350,6 +426,14 @@ export default function KategoriStockPage() {
         loading={loading}
         onAdd={openAdd}
         addLabel="+ Tambah Kategori"
+        extraActions={
+          <BulkDeleteAction
+            selectedIds={selectedIds}
+            itemLabel="kategori"
+            onClear={clearSelection}
+            onConfirmDelete={handleBulkDelete}
+          />
+        }
       />
 
       <Modal
@@ -388,9 +472,12 @@ export default function KategoriStockPage() {
                 id="input-jenis-toko"
                 required
               >
-                <option value="kelontong">🏪 Toko Kelontong (Sembako, Makanan, Minuman, dll)</option>
+                <option value="handphone">📱 Toko Handphone (HP, Aksesoris, Sparepart, Kuota, Service)</option>
+                <option value="kelontong">🏪 Toko Sembako / Kelontong (Sembako, Makanan, Minuman, dll)</option>
                 <option value="baju">👕 Toko Baju & Fashion (Kaos, Kemeja, Celana, Gamis, dll)</option>
-                <option value="umum">📦 Umum / Keduanya</option>
+                <option value="bengkel">🔧 Bengkel (Oli, Ban, Sparepart Mesin, Aki, Servis)</option>
+                <option value="furniture">🛋️ Furniture (Sofa, Meja, Lemari, Kasur, Dekorasi)</option>
+                <option value="umum">📦 Umum / Lainnya</option>
               </select>
             </div>
 
@@ -455,6 +542,147 @@ export default function KategoriStockPage() {
             </div>
           </div>
         </form>
+      </Modal>
+
+      {/* Template Kategori Modal */}
+      <Modal
+        isOpen={templateModalOpen}
+        onClose={() => !seeding && setTemplateModalOpen(false)}
+        size="lg"
+        title="💡 Muat Template Kategori Usaha"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setTemplateModalOpen(false)}
+              disabled={seeding}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleSeedPresets}
+              disabled={seeding || newTemplateCount === 0}
+              id="btn-confirm-template-kategori"
+            >
+              {seeding ? <div className="spinner" style={{ width: 14, height: 14 }} /> : null}
+              {seeding
+                ? 'Memuat Template...'
+                : newTemplateCount === 0
+                ? 'Semua Sudah Tersedia'
+                : `Muat ${newTemplateCount} Kategori Baru`}
+            </button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+            Pilih referensi jenis usaha untuk menambahkan kategori siap pakai ke database. Kategori yang sudah ada tidak akan diduplikasi.
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 8 }}>
+            {(['handphone', 'kelontong', 'baju', 'bengkel', 'furniture'] as JenisToko[]).map(jenis => {
+              const meta = JENIS_TOKO_META[jenis];
+              const isSelected = selectedPreset === jenis;
+              return (
+                <button
+                  key={jenis}
+                  type="button"
+                  onClick={() => setSelectedPreset(jenis)}
+                  className={`btn ${isSelected ? 'btn-primary' : 'btn-outline'}`}
+                  style={{
+                    justifyContent: 'flex-start',
+                    textAlign: 'left',
+                    padding: '10px 12px',
+                    height: 'auto',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>
+                    {meta.icon} {meta.label}
+                  </div>
+                  <div style={{ fontSize: 11, opacity: 0.85, fontWeight: 400, whiteSpace: 'normal', lineHeight: 1.3 }}>
+                    {meta.desc}
+                  </div>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setSelectedPreset('semua')}
+              className={`btn ${selectedPreset === 'semua' ? 'btn-primary' : 'btn-outline'}`}
+              style={{
+                justifyContent: 'flex-start',
+                textAlign: 'left',
+                padding: '10px 12px',
+                height: 'auto',
+                flexDirection: 'column',
+                alignItems: 'flex-start',
+                gap: 4,
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: 13 }}>✨ Semua Jenis Usaha</div>
+              <div style={{ fontSize: 11, opacity: 0.85, fontWeight: 400, whiteSpace: 'normal', lineHeight: 1.3 }}>
+                Gabungan seluruh template ({DEFAULT_KATEGORI_PRESETS.length} kategori)
+              </div>
+            </button>
+          </div>
+
+          <div
+            style={{
+              border: '1px solid var(--border-light, #27272a)',
+              borderRadius: 8,
+              maxHeight: 260,
+              overflowY: 'auto',
+              padding: 10,
+              background: 'var(--bg-main)',
+            }}
+          >
+            <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 8, color: 'var(--text-secondary)' }}>
+              Preview Template ({newTemplateCount} baru dari {templatePreview.length} kategori):
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {templatePreview.map(item => (
+                <div
+                  key={`${item.jenis_toko}-${item.kode}-${item.nama}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '8px 10px',
+                    borderRadius: 6,
+                    background: 'var(--bg-card)',
+                    opacity: item.exists ? 0.55 : 1,
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="badge badge-gray font-mono" style={{ fontSize: 11 }}>{item.kode}</span>
+                      <span style={{ fontWeight: 600, fontSize: 13 }}>{item.nama}</span>
+                      <span className="badge badge-info" style={{ fontSize: 11 }}>{item.satuan_default}</span>
+                    </div>
+                    {item.keterangan && (
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted, #71717a)', marginTop: 2 }}>
+                        {item.keterangan}
+                      </div>
+                    )}
+                  </div>
+                  <span
+                    className={`badge ${item.exists ? 'badge-gray' : 'badge-success'}`}
+                    style={{ flexShrink: 0, fontSize: 11 }}
+                  >
+                    {item.exists ? 'Sudah ada' : '+ Baru'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </Modal>
     </div>
   );

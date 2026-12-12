@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import DataTable from '@/components/ui/DataTable';
 import Modal from '@/components/ui/Modal';
-import { getSuppliers, createSupplier, updateSupplier, deleteSupplier } from '@/lib/db';
+import { useBulkSelection, BulkDeleteAction } from '@/components/ui/BulkDeleteControls';
+import { getSuppliers, createSupplier, updateSupplier, deleteSupplier, deleteSuppliersBulk } from '@/lib/db';
 import { getCurrentUser } from '@/lib/auth';
 import { formatDate } from '@/lib/utils';
 import type { MsSupplier } from '@/lib/types';
@@ -50,13 +51,23 @@ export default function SupplierPage() {
     } finally { setSaving(false); }
   };
 
+  const { selectedIds, clearSelection, removeFromSelection, selectColumn } = useBulkSelection(data);
+
   const handleDelete = async (id: number) => {
     if (!confirm('Hapus supplier ini?')) return;
-    try { await deleteSupplier(id); setData(d => d.filter(r => r.id !== id)); }
+    try { await deleteSupplier(id); setData(d => d.filter(r => r.id !== id)); removeFromSelection(id); }
     catch { alert('Gagal menghapus'); }
   };
 
+  const handleBulkDelete = async (ids: number[]) => {
+    await deleteSuppliersBulk(ids);
+    const deletedSet = new Set(ids);
+    setData(prev => prev.filter(r => !deletedSet.has(r.id)));
+    clearSelection();
+  };
+
   const columns = [
+    selectColumn,
     {
       key: 'nama', label: 'Nama Supplier',
       render: (row: MsSupplier) => <span style={{ fontWeight: 500 }}>{row.nama}</span>,
@@ -86,6 +97,14 @@ export default function SupplierPage() {
         columns={columns}
         data={data}
         loading={loading} onAdd={openAdd} addLabel="+ Tambah Supplier"
+        extraActions={
+          <BulkDeleteAction
+            selectedIds={selectedIds}
+            itemLabel="supplier"
+            onClear={clearSelection}
+            onConfirmDelete={handleBulkDelete}
+          />
+        }
       />
       <Modal isOpen={modalOpen} onClose={closeModal} title={editing ? 'Edit Supplier' : 'Tambah Supplier'}
         footer={
